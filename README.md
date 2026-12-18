@@ -796,14 +796,14 @@ receiver's range, usually a few hundred metres to a kilometre).
 To switch it on:
 
 1. Open the shared server's registration page,
-   <https://vps-1b3e6768.vps.ovh.us/dronewatch/register.php>, and register with your
+   <https://dronewatch.angelo.net/dronewatch/register.php>, and register with your
    email address. Copy the API key it shows: it is shown only once.
 2. Add it to `/etc/drone_watch.conf`:
 
    ```ini
    [share]
    enabled = yes
-   server = https://vps-1b3e6768.vps.ovh.us/dronewatch
+   server = https://dronewatch.angelo.net/dronewatch
    api_key = dw_...
    ```
 

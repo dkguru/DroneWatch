@@ -53,7 +53,7 @@ map_tiles = yes
 # 2. Fill in server and api_key, set enabled = yes, then run --test-share.
 enabled = no
 # The shared Drone Watch server (the default). Change only to use another one.
-server = https://vps-1b3e6768.vps.ovh.us/dronewatch
+server = https://dronewatch.angelo.net/dronewatch
 api_key =
 # How often to upload new positions
 interval_minutes = 5

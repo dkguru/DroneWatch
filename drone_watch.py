@@ -227,7 +227,7 @@ def load_config(path):
         "email": {"smtp_host": "", "smtp_port": "587", "security": "starttls",
                   "username": "", "password": "", "from": "", "to": "", "dashboard_url": "",
                   "map_tiles": "yes"},
-        "share": {"enabled": "no", "server": "https://vps-1b3e6768.vps.ovh.us/dronewatch", "api_key": "", "interval_minutes": "5",
+        "share": {"enabled": "no", "server": "https://dronewatch.angelo.net/dronewatch", "api_key": "", "interval_minutes": "5",
                   "upload_history": "no"},
     })
     if path and os.path.exists(path):
