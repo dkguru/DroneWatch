@@ -221,15 +221,18 @@ def load_config(path):
         "home": {"lat": "", "lon": "", "radius_m": "150"},
         "alerts": {"enabled": "no", "new_after_minutes": "30", "wait_for_id_seconds": "15"},
         "email": {"smtp_host": "", "smtp_port": "587", "security": "starttls",
-                  "username": "", "password": "", "from": "", "to": "", "dashboard_url": ""},
+                  "username": "", "password": "", "from": "", "to": "", "dashboard_url": "",
+                  "map_tiles": "yes"},
     })
     if path and os.path.exists(path):
         cfg.read(path)
     return cfg
 
 
-def send_email(cfg, subject, body, html_body=None):
-    """Send an email (plain text, plus optional HTML) using the [email] section. Raises on failure."""
+def send_email(cfg, subject, body, html_body=None, images=(), attachments=()):
+    """Send an email (plain text, plus optional HTML) using the [email] section. Raises on failure.
+    images: (cid, png bytes) shown inline in the HTML as <img src="cid:...">.
+    attachments: (filename, maintype, subtype, bytes)."""
     e = cfg["email"]
     recipients = [x.strip() for x in e.get("to").split(",") if x.strip()]
     if not e.get("smtp_host") or not recipients:
@@ -241,6 +244,11 @@ def send_email(cfg, subject, body, html_body=None):
     msg.set_content(body)
     if html_body:
         msg.add_alternative(html_body, subtype="html")
+        html_part = msg.get_payload()[1]
+        for cid, png in images:
+            html_part.add_related(png, "image", "png", cid=f"<{cid}>", filename=f"{cid}.png")
+    for filename, maintype, subtype, data in attachments:
+        msg.add_attachment(data, maintype=maintype, subtype=subtype, filename=filename)
     host, port, sec = e.get("smtp_host"), e.getint("smtp_port"), e.get("security").lower()
     ctx = ssl.create_default_context()
     if sec == "ssl":
@@ -443,10 +451,243 @@ def collect_visits(rows, gap_seconds):
     return visits
 
 
-def build_report(db, lock, key, cfg):
-    """Return (subject, text, html) for one drone, or raise LookupError."""
+# --------------------------------------------------------------------------
+# Flight path for reports: a PNG map (inline in the email) and a GPX file
+# --------------------------------------------------------------------------
+MAP_W, MAP_H, MAP_PAD = 584, 330, 28
+TILE_URL = "https://tile.openstreetmap.org/{z}/{x}/{y}.png"
+TILE_AGENT = f"DroneWatch/{__version__} (+https://github.com/dkguru/DroneWatch)"
+
+
+def _merc(lat, lon, z):
+    """Web Mercator world pixel coordinates at zoom z (256 px tiles)."""
+    n = 256 * 2 ** z
+    lat = max(min(lat, 85.0), -85.0)
+    x = (lon + 180) / 360 * n
+    y = (1 - math.log(math.tan(math.radians(lat)) + 1 / math.cos(math.radians(lat))) / math.pi) / 2 * n
+    return x, y
+
+
+def _hex(c):
+    return tuple(int(c[i:i + 2], 16) for i in (1, 3, 5))
+
+
+class _Canvas:
+    """Tiny RGB canvas with anti-aliased discs, rings and lines, saved as PNG.
+    Pure Python, so reports need no extra packages."""
+
+    def __init__(self, w, h, bg="#eef2f1"):
+        self.w, self.h = w, h
+        self.px = bytearray(_hex(bg) * (w * h))
+
+    def _blend(self, x, y, rgb, a):
+        if a <= 0 or not (0 <= x < self.w and 0 <= y < self.h):
+            return
+        i = (y * self.w + x) * 3
+        p = self.px
+        if a >= 1:
+            p[i], p[i + 1], p[i + 2] = rgb
+        else:
+            for k in range(3):
+                p[i + k] = int(p[i + k] + (rgb[k] - p[i + k]) * a)
+
+    def _shape(self, x0, y0, x1, y1, coverage, colour, alpha=1.0):
+        rgb = _hex(colour)
+        for y in range(max(int(y0), 0), min(int(y1) + 2, self.h)):
+            for x in range(max(int(x0), 0), min(int(x1) + 2, self.w)):
+                c = coverage(x + 0.5, y + 0.5)
+                if c > 0:
+                    self._blend(x, y, rgb, min(c, 1.0) * alpha)
+
+    def disc(self, cx, cy, r, colour, alpha=1.0):
+        self._shape(cx - r - 1, cy - r - 1, cx + r + 1, cy + r + 1,
+                    lambda x, y: r + 0.5 - math.hypot(x - cx, y - cy), colour, alpha)
+
+    def ring(self, cx, cy, r, width, colour, alpha=1.0):
+        R = r + width
+        self._shape(cx - R - 1, cy - R - 1, cx + R + 1, cy + R + 1,
+                    lambda x, y: width / 2 + 0.5 - abs(math.hypot(x - cx, y - cy) - r), colour, alpha)
+
+    def line(self, ax, ay, bx, by, width, colour):
+        dx, dy = bx - ax, by - ay
+        ll = dx * dx + dy * dy or 1e-9
+        h = width / 2
+
+        def cov(x, y):
+            t = max(0.0, min(1.0, ((x - ax) * dx + (y - ay) * dy) / ll))
+            return h + 0.5 - math.hypot(x - ax - t * dx, y - ay - t * dy)
+        self._shape(min(ax, bx) - h - 1, min(ay, by) - h - 1, max(ax, bx) + h + 1, max(ay, by) + h + 1,
+                    cov, colour)
+
+    def fade(self, amount, colour="#ffffff"):
+        rgb = _hex(colour)
+        p = self.px
+        for i in range(0, len(p), 3):
+            for k in range(3):
+                p[i + k] = int(p[i + k] + (rgb[k] - p[i + k]) * amount)
+
+    def paste_rgb(self, data, tw, th, ox, oy):
+        for ty in range(th):
+            y = oy + ty
+            if not 0 <= y < self.h:
+                continue
+            x0, x1 = max(ox, 0), min(ox + tw, self.w)
+            if x0 >= x1:
+                continue
+            src = (ty * tw + (x0 - ox)) * 3
+            dst = (y * self.w + x0) * 3
+            self.px[dst:dst + (x1 - x0) * 3] = data[src:src + (x1 - x0) * 3]
+
+    def png(self):
+        import zlib
+        raw = b"".join(b"\x00" + bytes(self.px[y * self.w * 3:(y + 1) * self.w * 3]) for y in range(self.h))
+
+        def chunk(tag, data):
+            return (struct.pack(">I", len(data)) + tag + data
+                    + struct.pack(">I", zlib.crc32(tag + data) & 0xffffffff))
+        return (b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", self.w, self.h, 8, 2, 0, 0, 0))
+                + chunk(b"IDAT", zlib.compress(raw, 6)) + chunk(b"IEND", b""))
+
+
+def _paint_tiles(canvas, z, left, top, deadline):
+    """Draw OpenStreetMap tiles behind the map. Needs Pillow to decode them;
+    returns False (plain background) without it or when the network fails."""
+    try:
+        from PIL import Image
+        import io
+        import urllib.request
+    except ImportError:
+        return False
+    n = 2 ** z
+    ok = False
+    for ty in range(int(top // 256), int((top + canvas.h) // 256) + 1):
+        for tx in range(int(left // 256), int((left + canvas.w) // 256) + 1):
+            if not 0 <= ty < n or time.time() > deadline:
+                continue
+            req = urllib.request.Request(TILE_URL.format(z=z, x=tx % n, y=ty),
+                                         headers={"User-Agent": TILE_AGENT})
+            try:
+                with urllib.request.urlopen(req, timeout=5) as r:
+                    img = Image.open(io.BytesIO(r.read())).convert("RGB")
+            except Exception:
+                continue
+            canvas.paste_rgb(img.tobytes(), img.width, img.height,
+                             int(tx * 256 - left), int(ty * 256 - top))
+            ok = True
+    return ok
+
+
+def flight_map_png(rows, home=None, radius=None, tiles=True):
+    """PNG of one sighting's flight path, or (None, None) without positions.
+    Returns (png bytes, info dict for the caption)."""
+    pts = [(r["lat"], r["lon"], bool(r["inside_radius"])) for r in rows if r["lat"] and r["lon"]]
+    if not pts:
+        return None, None
+    ops = []
+    for r in rows:
+        if r["op_lat"] and r["op_lon"] and (r["op_lat"], r["op_lon"]) not in ops:
+            ops.append((r["op_lat"], r["op_lon"]))
+    ops = ops[-5:]
+    frame = [(p[0], p[1]) for p in pts] + ops
+    # Show the home area only when it is near the flight, or the track would shrink to a dot.
+    if home and min(haversine_m(home[0], home[1], la, lo) for la, lo in frame) < 2000:
+        frame.append(home)
+        if radius:
+            d = radius / 111320
+            frame += [(home[0] + d, home[1]), (home[0] - d, home[1])]
+    else:
+        home = None
+
+    z = 18
+    while z > 3:
+        xs, ys = zip(*(_merc(la, lo, z) for la, lo in frame))
+        if max(xs) - min(xs) <= MAP_W - 2 * MAP_PAD and max(ys) - min(ys) <= MAP_H - 2 * MAP_PAD:
+            break
+        z -= 1
+    xs, ys = zip(*(_merc(la, lo, z) for la, lo in frame))
+    left = (max(xs) + min(xs)) / 2 - MAP_W / 2
+    top = (max(ys) + min(ys)) / 2 - MAP_H / 2
+
+    def xy(la, lo):
+        x, y = _merc(la, lo, z)
+        return x - left, y - top
+
+    c = _Canvas(MAP_W, MAP_H)
+    has_tiles = tiles and _paint_tiles(c, z, left, top, time.time() + 12)
+    if has_tiles:
+        c.fade(0.25)
+    if home:
+        hx, hy = xy(*home)
+        if radius:
+            pr = radius / (156543.03 * math.cos(math.radians(home[0])) / 2 ** z)
+            c.disc(hx, hy, pr, "#e5484d", 0.12)
+            c.ring(hx, hy, pr, 1.5, "#e5484d", 0.8)
+        c.disc(hx, hy, 4, "#ffffff")
+        c.disc(hx, hy, 3, "#e5484d")
+
+    path = []
+    for la, lo, inside in pts:
+        p = xy(la, lo)
+        if not path or math.hypot(p[0] - path[-1][0], p[1] - path[-1][1]) >= 1.5:
+            path.append((p[0], p[1], inside))
+    for width, colour in ((6, "#ffffff"), (3, "#0b7a5c")):
+        for (ax, ay, _), (bx, by, _) in zip(path, path[1:]):
+            c.line(ax, ay, bx, by, width, colour)
+    for x, y, inside in path:
+        if inside:
+            c.disc(x, y, 2.5, "#e5484d")
+    for la, lo in ops:
+        ox, oy = xy(la, lo)
+        c.disc(ox, oy, 7, "#ffffff")
+        c.disc(ox, oy, 5.5, "#f59e0b")
+    sx, sy, _ = path[0]
+    ex, ey, _ = path[-1]
+    c.disc(sx, sy, 7, "#ffffff")
+    c.disc(sx, sy, 5.5, "#14b88a")
+    c.disc(ex, ey, 7, "#ffffff")
+    c.disc(ex, ey, 5.5, "#0d1417")
+
+    width_m = MAP_W * 156543.03 * math.cos(math.radians(pts[0][0])) / 2 ** z
+    return c.png(), {"positions": len(pts), "width_m": width_m, "tiles": has_tiles,
+                     "home": bool(home), "operators": len(ops)}
+
+
+def flight_gpx(rows, visits, label, home=None):
+    """GPX file with every logged position: one track segment per sighting,
+    plus waypoints for home and the operator / takeoff positions."""
+    from datetime import timezone
+    E = html.escape
+
+    def utc(ts):
+        return datetime.fromisoformat(ts).astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+    out = ['<?xml version="1.0" encoding="UTF-8"?>',
+           '<gpx version="1.1" creator="Drone Watch" xmlns="http://www.topografix.com/GPX/1/1">',
+           f"<metadata><name>{E(label)}</name></metadata>"]
+    if home:
+        out.append(f'<wpt lat="{home[0]:.6f}" lon="{home[1]:.6f}"><name>Home</name></wpt>')
+    seen = set()
+    for r in rows:
+        if r["op_lat"] and r["op_lon"] and (r["op_lat"], r["op_lon"]) not in seen:
+            seen.add((r["op_lat"], r["op_lon"]))
+            out.append(f'<wpt lat="{r["op_lat"]:.6f}" lon="{r["op_lon"]:.6f}"><time>{utc(r["ts"])}</time>'
+                       f"<name>Operator / takeoff</name></wpt>")
+    out.append(f"<trk><name>{E(label)}</name>")
+    for v in visits:
+        seg = [f'<trkpt lat="{r["lat"]:.6f}" lon="{r["lon"]:.6f}">'
+               + (f'<ele>{r["alt_geo_m"]:.1f}</ele>' if r["alt_geo_m"] is not None else "")
+               + f'<time>{utc(r["ts"])}</time></trkpt>'
+               for r in v["rows"] if r["lat"] and r["lon"]]
+        if seg:
+            out += ["<trkseg>"] + seg + ["</trkseg>"]
+    out += ["</trk>", "</gpx>"]
+    return "\n".join(out).encode()
+
+
+def build_report(db, lock, key, cfg, home=None, radius=None):
+    """Return (subject, text, html, images, attachments) for one drone, or raise LookupError."""
     with lock:
-        cur = db.execute("""SELECT ts, lat, lon, dist_home_m, height_m, speed_ms, inside_radius,
+        cur = db.execute("""SELECT ts, lat, lon, alt_geo_m, dist_home_m, height_m, speed_ms, inside_radius,
                                    op_lat, op_lon, manufacturer, ua_type, id_type, self_id,
                                    operator_id, source, rssi
                             FROM sightings WHERE uas_id = ? ORDER BY ts""", (key,))
@@ -474,6 +715,18 @@ def build_report(db, lock, key, cfg):
     dash = cfg["email"].get("dashboard_url")
     now_txt = datetime.now().strftime("%Y-%m-%d %H:%M")
 
+    # Flight path of the latest sighting (inline map) and of every sighting (GPX file).
+    try:
+        map_png, map_info = flight_map_png(latest["rows"], home, radius,
+                                           tiles=cfg["email"].getboolean("map_tiles", fallback=True))
+    except Exception as exc:                 # a map must never stop the report itself
+        print(f"[report] flight map skipped: {exc}", file=sys.stderr, flush=True)
+        map_png, map_info = None, None
+    fixes = sum(1 for r in rows if r["lat"] and r["lon"])
+    gpx_name = re.sub(r"[^A-Za-z0-9._-]+", "_", f"drone-{key}-{latest['start']:%Y%m%d-%H%M}") + ".gpx"
+    attachments = [(gpx_name, "application", "gpx+xml", flight_gpx(rows, visits, label, home))] if fixes else []
+    images = [("flightmap", map_png)] if map_png else []
+
     # ---------- plain-text version ----------
     t = [f"DRONE WATCH - SIGHTING REPORT ({now_txt})", ""]
     if name:
@@ -493,6 +746,10 @@ def build_report(db, lock, key, cfg):
         t.append(f"  Closest point:   {maps_link(*latest['closest_pos'])}")
     if latest["operator"]:
         t.append(f"  Operator:        {maps_link(*latest['operator'])}")
+    if map_info:
+        t.append(f"  Flight path:     {map_info['positions']} logged positions (map in the HTML version)")
+    if attachments:
+        t.append(f"  GPX file:        {gpx_name}, every position from all {len(visits)} sighting(s)")
     t += ["", f"TOTALS: {len(visits)} sighting(s) since {visits[0]['start']:%Y-%m-%d}, "
               f"{inside_count} inside the home area", "", "PREVIOUS SIGHTINGS"]
     if previous:
@@ -544,6 +801,30 @@ def build_report(db, lock, key, cfg):
     more = (f'<p style="color:{dim};font-size:12px">Showing the 50 most recent of {len(previous)} previous sightings.</p>'
             if len(previous) > 50 else "")
 
+    def dot(colour):
+        return f'<span style="color:{colour};font-size:15px">&#9679;</span>'
+
+    flight_html = ""
+    if map_info:
+        legend = " &nbsp; ".join(x for x in [
+            f'{dot("#14b88a")} start', f'{dot("#0d1417")} end',
+            f'<span style="color:#0b7a5c;font-weight:700">&#9472;&#9472;</span> flight path',
+            f'{dot(alert)} inside home area' if map_info["home"] else "",
+            f'{dot("#f59e0b")} operator / takeoff' if map_info["operators"] else ""] if x)
+        width = (f"{map_info['width_m'] / 1000:.1f} km" if map_info["width_m"] >= 1000
+                 else f"{map_info['width_m']:.0f} m")
+        credit = " &middot; Map &copy; OpenStreetMap contributors" if map_info["tiles"] else ""
+        gpx_note = (f" Every position from all {len(visits)} sighting(s) is in the attached GPX file "
+                    f"({E(gpx_name)}), which opens in Google Earth and most map apps." if attachments else "")
+        flight_html = f"""<tr><td style="padding:18px 28px 0">
+    <div style="font-size:11px;letter-spacing:2px;color:{dim};margin-bottom:8px">FLIGHT PATH, LATEST SIGHTING</div>
+    <img src="cid:flightmap" width="{MAP_W}" height="{MAP_H}" alt="Map of the flight path"
+         style="display:block;width:100%;max-width:{MAP_W}px;height:auto;border:1px solid {line};border-radius:10px">
+    <div style="font-size:12px;color:{dim};margin-top:8px">{legend}</div>
+    <div style="font-size:11px;color:{dim};margin-top:6px">{map_info['positions']} logged positions,
+      map about {width} wide{credit}.{gpx_note}</div>
+  </td></tr>"""
+
     details = "".join([
         kv("Name", f'<b>{E(name)}</b>') if name else "",
         kv("Remote ID", f'<b style="font-family:Menlo,Consolas,monospace">{E(key)}</b> <span style="color:{dim}">({E(id_type)})</span>'),
@@ -577,6 +858,7 @@ def build_report(db, lock, key, cfg):
             <div style="font-size:10px;letter-spacing:1.5px;color:{dim};margin-top:4px">DURATION</div></td></tr>
     </table>
   </td></tr>
+  {flight_html}
   <tr><td style="padding:12px 28px 0;font-size:13px;color:{dim}">
     Seen <b style="color:#0d1417">{len(visits)}</b> time(s) since {visits[0]['start']:%d %b %Y},
     <b style="color:{alert if inside_count else '#0d1417'}">{inside_count}</b> inside the home area.
@@ -598,7 +880,7 @@ def build_report(db, lock, key, cfg):
     Drone Watch &copy; 2026 Kianna Angelo and Jesper Angelo &middot; CC BY-ND 4.0
   </td></tr>
 </table></td></tr></table></body></html>"""
-    return subject, "\n".join(t), html_body
+    return subject, "\n".join(t), html_body, images, attachments
 
 
 class ReportService:
@@ -666,8 +948,9 @@ class ReportService:
 
     def _send(self, rid, key):
         try:
-            subject, text, html_body = build_report(self.tracker.db, self.tracker.lock, key, self.cfg)
-            send_email(self.cfg, subject, text, html_body)
+            subject, text, html_body, images, attachments = build_report(
+                self.tracker.db, self.tracker.lock, key, self.cfg, self.tracker.home, self.tracker.radius)
+            send_email(self.cfg, subject, text, html_body, images, attachments)
             to = self.cfg["email"].get("to")
             print(f"[report] {key} emailed to {to}", flush=True)
             self._result(rid, True, f"sent to {to}")

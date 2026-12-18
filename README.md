@@ -669,11 +669,26 @@ button. It emails a formatted report on that drone to the `to` addresses in
 - the latest sighting: when it happened, how long it lasted, the closest
   distance to home, the maximum height and speed, whether it entered the home
   area, and map links to the closest point and the operator
+- a **flight path map** of the latest sighting, shown in the email itself:
+  the track, where it started and ended, the points inside the home area, the
+  operator or takeoff spot, and the home radius
+- a **GPX file** attached to the email with every logged position from all of
+  the drone's sightings (one track segment per visit, with times and
+  altitude). It opens in Google Earth, gpx.studio and most map apps, and is
+  handy evidence to hand to the police
 - a count of how many times the drone has been seen and how many of those
   visits came inside the home area
 - a table of **previous sightings**, newest first, up to 50, with date,
   duration, closest distance, maximum height, whether it came inside, and the
   operator location
+
+**Map background.** The flight path map is drawn by the scanner itself and
+needs no extra software. With the Python imaging library installed
+(`sudo apt install python3-pil`, on Windows `py -m pip install pillow`) it is
+drawn on OpenStreetMap tiles, which the scanner downloads for each report;
+without it, or if the tiles can't be fetched within a few seconds, the track is
+drawn on a plain background. Set `map_tiles = no` in the `[email]` section to
+never fetch tiles.
 
 A "sighting" here is one visit. Log entries less than `new_after_minutes`
 apart count as the same visit, which is the same rule the email alerts use.

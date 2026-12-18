@@ -39,3 +39,6 @@ from = Drone Watch <you@example.com>
 to = you@example.com
 # Optional: link to the dashboard included in each email
 dashboard_url = http://10.4.27.220/
+# Draw the flight path in sighting reports on OpenStreetMap tiles (yes / no).
+# Needs python3-pil; without it the path is drawn on a plain background.
+map_tiles = yes
