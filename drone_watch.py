@@ -3,7 +3,7 @@
 # Copyright (c) 2026 Kianna Angelo and Jesper Angelo <kj@angelo.net>
 # Idea by Kianna Angelo
 # https://github.com/dkguru/DroneWatch
-# Version 1.0.0, last updated 2026-11-22
+# Version 1.1.0, last updated 2026-11-27
 """
 drone_watch.py - Remote ID drone monitor for Raspberry Pi.
 
@@ -31,8 +31,8 @@ Usage:
   python3 drone_watch.py --report                    # show history
 """
 
-__version__ = "1.0.0"
-__updated__ = "2026-11-22"
+__version__ = "1.1.0"
+__updated__ = "2026-11-27"
 
 import argparse
 import asyncio
@@ -54,8 +54,20 @@ import smtplib
 import ssl
 from email.message import EmailMessage
 
+IS_WINDOWS = sys.platform == "win32"
+
+# Windows consoles and redirected logs may not handle every character a pilot
+# can put in a broadcast or a drone name: never crash on printing one.
+for _stream in (sys.stdout, sys.stderr):
+    try:
+        _stream.reconfigure(errors="backslashreplace")
+    except (AttributeError, ValueError):
+        pass
+
 # Shared with the PHP dashboard (dashboard/index.php). Override with DRONE_WATCH_DIR.
-DATA_DIR = os.environ.get("DRONE_WATCH_DIR", "/var/lib/drone_watch")
+# Linux: /var/lib/drone_watch    Windows: C:\ProgramData\DroneWatch
+WIN_DIR = os.path.join(os.environ.get("PROGRAMDATA", r"C:\ProgramData"), "DroneWatch")
+DATA_DIR = os.environ.get("DRONE_WATCH_DIR", WIN_DIR if IS_WINDOWS else "/var/lib/drone_watch")
 DB_PATH = os.path.join(DATA_DIR, "drone_watch.db")
 STATUS_PATH = os.path.join(DATA_DIR, "status.json")
 REQUEST_DIR = os.path.join(DATA_DIR, "requests")   # dashboard drops report requests here
@@ -168,6 +180,27 @@ def decode_pack_bytes(data):
 # --------------------------------------------------------------------------
 # Tracking + storage
 # --------------------------------------------------------------------------
+def set_mode(path, mode):
+    """Unix permissions; Windows has no equivalent, so this is skipped there."""
+    if not IS_WINDOWS:
+        os.chmod(path, mode)
+
+
+def replace_file(tmp, dest):
+    """Atomic rename. On Windows it fails while the dashboard has the file open,
+    so retry briefly; the next update comes 2 s later anyway."""
+    for _ in range(10):
+        try:
+            os.replace(tmp, dest)
+            return
+        except PermissionError:
+            time.sleep(0.05)
+    try:
+        os.remove(tmp)
+    except OSError:
+        pass
+
+
 def haversine_m(lat1, lon1, lat2, lon2):
     r = 6371000
     p1, p2 = math.radians(lat1), math.radians(lat2)
@@ -179,7 +212,7 @@ def haversine_m(lat1, lon1, lat2, lon2):
 # --------------------------------------------------------------------------
 # Configuration file (/etc/drone_watch.conf) - see drone_watch.conf.example
 # --------------------------------------------------------------------------
-DEFAULT_CONFIG = "/etc/drone_watch.conf"
+DEFAULT_CONFIG = os.path.join(WIN_DIR, "drone_watch.conf") if IS_WINDOWS else "/etc/drone_watch.conf"
 
 
 def load_config(path):
@@ -343,6 +376,7 @@ def public_config(cfg, path, home, radius, wifi, ble):
     return {
         "config_file": path if path and os.path.exists(path) else f"{path} (not found, using defaults)",
         "data_dir": DATA_DIR,
+        "platform": "Windows" if IS_WINDOWS else sys.platform,
         "receivers": {"bluetooth": ble, "wifi": wifi or "off"},
         "home": {"lat": home[0] if home else None, "lon": home[1] if home else None,
                  "radius_m": radius},
@@ -580,7 +614,7 @@ class ReportService:
         self.sent = []          # timestamps, for the hourly limit
         for d, mode in ((REQUEST_DIR, 0o1733), (RESULT_DIR, 0o755)):
             os.makedirs(d, exist_ok=True)
-            os.chmod(d, mode)   # 1733: the web server may drop files but not list or delete others
+            set_mode(d, mode)   # 1733: the web server may drop files but not list or delete others
 
     def poll(self):
         try:
@@ -646,8 +680,8 @@ class ReportService:
         tmp = os.path.join(RESULT_DIR, rid + ".tmp")
         with open(tmp, "w") as f:
             json.dump({"ok": ok, "message": message, "time": time.time()}, f)
-        os.chmod(tmp, 0o644)
-        os.replace(tmp, os.path.join(RESULT_DIR, rid + ".json"))
+        set_mode(tmp, 0o644)
+        replace_file(tmp, os.path.join(RESULT_DIR, rid + ".json"))
 
     @staticmethod
     def _clean_results():
@@ -665,7 +699,7 @@ class Tracker:
         self.home, self.radius = home, radius
         self.started = time.time()
         os.makedirs(os.path.dirname(db_path), exist_ok=True)
-        os.chmod(os.path.dirname(db_path), 0o755)
+        set_mode(os.path.dirname(db_path), 0o755)
         self.drones = {}            # key: transmitter MAC
         self.lock = threading.Lock()
         self.db = sqlite3.connect(db_path, check_same_thread=False)
@@ -678,7 +712,7 @@ class Tracker:
         self.db.execute("""CREATE TABLE IF NOT EXISTS drone_names (
             uas_id TEXT PRIMARY KEY, name TEXT NOT NULL, updated TEXT)""")
         self.db.commit()
-        os.chmod(db_path, 0o644)  # let the web server read it
+        set_mode(db_path, 0o644)  # let the web server read it
         self._last_log = {}
         self.names = dict(self.db.execute("SELECT uas_id, name FROM drone_names"))
         self.alerter = Alerter(cfg or load_config(None), self.db, self.names)
@@ -739,14 +773,14 @@ class Tracker:
         tmp = STATUS_PATH + ".tmp"
         with open(tmp, "w") as f:
             json.dump(status, f)
-        os.chmod(tmp, 0o644)
-        os.replace(tmp, STATUS_PATH)
+        set_mode(tmp, 0o644)
+        replace_file(tmp, STATUS_PATH)
 
     def render(self):
         now = time.time()
         with self.lock:
             live = [d for d in self.drones.values() if now - d["last_seen"] < STALE_AFTER]
-        os.system("clear")
+        os.system("cls" if IS_WINDOWS else "clear")
         print(f"Drone Watch  {datetime.now():%Y-%m-%d %H:%M:%S}   "
               f"{len(live)} drone(s) in range   DB: {DB_PATH}")
         print("-" * 118)
@@ -874,6 +908,12 @@ def main():
           f"{'ON' if tracker.alerter.enabled else 'off'} "
           f"(new after {tracker.alerter.window / 60:g} min)", flush=True)
 
+    if a.wifi and IS_WINDOWS:
+        print("Wi-Fi Remote ID is not supported on Windows: Windows drivers don't allow the\n"
+              "monitor mode it needs. Continuing with Bluetooth only (see README section 10).",
+              file=sys.stderr, flush=True)
+        a.wifi = None
+        tracker.public_config["receivers"]["wifi"] = "off (not supported on Windows)"
     if a.wifi:
         threading.Thread(target=wifi_sniff, args=(tracker, a.wifi), daemon=True).start()
 

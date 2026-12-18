@@ -12,13 +12,15 @@ the police or the FAA.
 | `drone_watch.conf.example` | Settings template: home location, radius and email alerts. Installed as `/etc/drone_watch.conf`. |
 | `systemd/drone-watch.service` | Service file that starts the scanner at boot. |
 | `README.md` | This document. |
+| `windows/` | Start scripts and an autostart installer for running on Windows (Bluetooth only). See section 10. |
+| `.gitattributes` | Keeps Windows line endings in the `windows/` scripts. |
 | `LICENSE` | CC BY-ND 4.0 license. |
 
 Repository: https://github.com/dkguru/DroneWatch
-Version: **1.0.0**, last updated 2026-11-22.
+Version: **1.1.0**, last updated 2026-11-27.
 Authors: Kianna Angelo and Jesper Angelo, kj@angelo.net. Idea by Kianna Angelo.
 Copyright notice: https://dkguru.wordpress.com/copyright/
-License: [CC BY-ND 4.0](https://creativecommons.org/licenses/by-nd/4.0/). See section 10.
+License: [CC BY-ND 4.0](https://creativecommons.org/licenses/by-nd/4.0/). See section 11.
 
 ---
 
@@ -793,6 +795,8 @@ must be running to rename a drone.
 - **Bluetooth 5 Long Range** (coded PHY) needs a controller and BlueZ setup
   that supports extended advertising. The Pi's built-in radio may only pick up
   legacy advertisements.
+- **Windows support is Bluetooth only** and has had less testing than the
+  Raspberry Pi. See section 10.
 - **The manufacturer table is short.** Add codes to `MANUFACTURERS` in
   `drone_watch.py` as you see new ones.
 - Possible additions:
@@ -802,7 +806,122 @@ must be running to rename a drone.
 
 ---
 
-## 10. License
+## 10. Running on Windows
+
+Since version 1.1.0, both programs also run on Windows 10 and 11. The Pi
+remains the recommended setup for a permanent monitor. Windows is useful for
+trying out changes before copying them to the Pi, or as a second,
+Bluetooth-only receiver in another part of the house.
+
+### 10.1 Caveats: read these first
+
+| | Raspberry Pi (Linux) | Windows |
+|---|---|---|
+| Bluetooth Remote ID | Yes | Yes, through Windows' own Bluetooth system. Needs a Bluetooth 4.0 (LE) or newer adapter. |
+| Wi-Fi Remote ID | Yes, with a monitor-mode USB adapter | **No.** Windows drivers almost never allow monitor mode. The scanner ignores `--wifi` on Windows and says so. |
+| Runs without anyone signed in | Yes (systemd service) | **No.** Windows only gives Bluetooth access to programs in a signed-in session. The autostart tasks start at sign-in and stop at sign-out. |
+| Survives sleep | n/a | **No.** Scanning stops while the PC sleeps. Set *Sleep* to *Never* in Power settings if you want continuous monitoring. |
+| Web server | Apache | PHP's built-in server (`php -S`). It's single-threaded and meant for development, which is fine for a few viewers on a home network. Don't expose it to the internet. |
+| Protecting the mail password | `/etc/drone_watch.conf` readable only by root | `C:\ProgramData\DroneWatch` is readable by every user on the PC by default. Restrict the file yourself (see 10.3). |
+| Dashboard can't touch the mail password | Yes, the scanner and web server run as different users | Only partly: both run as you. The dashboard still never reads the password or writes the database, but nothing on Windows enforces that. |
+| Reception range | Pi near a window or outdoors | Usually shorter. A PC indoors, often under a desk, receives weaker signals. An external USB Bluetooth adapter on a short extension cable helps. |
+| Tested | On the real Pi, with real drones | The Windows code paths are tested by simulation only (paths, file handling, console output). It hasn't yet been run on a Windows PC with a real drone. |
+
+Other details:
+
+- **Bluetooth timing.** Windows may report advertisements less often than
+  Linux, so tracks can look less smooth. Data and alerts work the same.
+- **Bluetooth 5 Long Range** Remote ID is not received, same as on the Pi.
+- **Map tiles and the map library** still load from the internet, as on the Pi.
+- **Firewall.** The first time the dashboard starts, Windows asks whether
+  PHP may accept connections. Allow *Private networks* only.
+
+### 10.2 Install
+
+1. **Python 3.11 or newer.** Get it from https://www.python.org/downloads/
+   and tick *Add python.exe to PATH*, or run
+   `winget install Python.Python.3.12`. Then install the Bluetooth library:
+   ```powershell
+   py -m pip install bleak
+   ```
+   `scapy` is not needed on Windows.
+2. **PHP 8.x.** Download the zip, the "Thread Safe" x64 build, from
+   https://windows.php.net/download/. Unzip it to `C:\php` and add `C:\php`
+   to your PATH.
+
+   Copy `C:\php\php.ini-production` to `C:\php\php.ini`. In `php.ini`, remove
+   the `;` in front of these lines:
+   ```ini
+   extension_dir = "ext"
+   extension=pdo_sqlite
+   extension=sqlite3
+   ```
+   Check with `php -m`. The list must include `pdo_sqlite`.
+3. **Get the code:**
+   ```powershell
+   git clone https://github.com/dkguru/DroneWatch.git
+   cd DroneWatch
+   ```
+
+### 10.3 Settings
+
+Windows uses `C:\ProgramData\DroneWatch\` for both the settings file and the
+data, instead of `/etc` and `/var/lib`.
+
+```powershell
+mkdir $env:ProgramData\DroneWatch -Force
+copy drone_watch.conf.example $env:ProgramData\DroneWatch\drone_watch.conf
+notepad $env:ProgramData\DroneWatch\drone_watch.conf
+```
+
+Fill in `[home]`, `[alerts]` and `[email]` exactly as on the Pi (section 6.3).
+Then restrict the file so only you and administrators can read the mail
+password:
+
+```powershell
+icacls "$env:ProgramData\DroneWatch\drone_watch.conf" /inheritance:r /grant:r "${env:USERNAME}:F" "Administrators:F" "SYSTEM:F"
+py drone_watch.py --test-email
+```
+
+### 10.4 Run it
+
+To test by hand, use two PowerShell windows, both opened in the DroneWatch
+folder:
+
+```powershell
+py drone_watch.py                             # window 1: scanner (live table in the terminal)
+php -S 0.0.0.0:8080 -t dashboard              # window 2: dashboard
+```
+
+Open http://localhost:8080/. From another device, use
+`http://<pc-address>:8080/`. The footer shows both versions, and
+**SHOW CONFIGURATION** shows *platform: Windows*.
+
+To start both automatically when you sign in, run this once:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File windows\install-autostart.ps1
+```
+
+This registers two Task Scheduler tasks, *DroneWatch Scanner* and
+*DroneWatch Dashboard*, which run hidden and restart if they stop. Their
+output goes to `C:\ProgramData\DroneWatch\scanner.log` and `dashboard.log`.
+To remove them, add `-Remove` to the same command.
+
+### 10.5 Windows troubleshooting
+
+| Symptom | Check |
+|---|---|
+| `py` or `php` is not recognized | It isn't on the PATH. Reopen PowerShell after installing, or use the full path, e.g. `C:\php\php.exe`. |
+| Dashboard: *PHP SQLite driver missing* | Enable `extension=pdo_sqlite` and `extension_dir = "ext"` in `C:\php\php.ini`, then restart the dashboard. |
+| Scanner exits with a Bluetooth error | Bluetooth must be switched on in Settings > Bluetooth & devices. Check that the PC has a Bluetooth LE adapter, and that you're signed in (not running as a service). |
+| No drones, even with one flying nearby | Move the PC or a USB Bluetooth adapter closer to a window, test with a phone Remote ID simulator, and check `scanner.log`. |
+| Other devices can't open the dashboard | Allow PHP through Windows Defender Firewall on *Private* networks, and make sure the network is set to *Private*. |
+| Tasks run but stop overnight | The PC went to sleep, or you signed out. See 10.1. |
+
+---
+
+## 11. License
 
 Copyright (c) 2026 Kianna Angelo and Jesper Angelo, kj@angelo.net.
 Idea by Kianna Angelo.

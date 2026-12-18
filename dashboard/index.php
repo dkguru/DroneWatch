@@ -3,7 +3,7 @@
 // Copyright (c) 2026 Kianna Angelo and Jesper Angelo <kj@angelo.net>
 // Idea by Kianna Angelo
 // https://github.com/dkguru/DroneWatch
-// Version 1.0.0, last updated 2026-11-22
+// Version 1.1.0, last updated 2026-11-27
 /*
  * Drone Watch dashboard - live web view of drone_watch.py
  *
@@ -17,10 +17,15 @@
  *   index.php?api=csv      -> CSV export of every sighting (evidence file)
  */
 
-const DASHBOARD_VERSION = '1.0.0';
-const DASHBOARD_UPDATED = '2026-11-22';
+const DASHBOARD_VERSION = '1.1.0';
+const DASHBOARD_UPDATED = '2026-11-27';
 
-$DATA_DIR    = getenv('DRONE_WATCH_DIR') ?: '/var/lib/drone_watch';
+const ON_WINDOWS = PHP_OS_FAMILY === 'Windows';
+// Linux: /var/lib/drone_watch    Windows: C:\ProgramData\DroneWatch (same defaults as drone_watch.py)
+$DATA_DIR    = getenv('DRONE_WATCH_DIR')
+            ?: (ON_WINDOWS ? (getenv('PROGRAMDATA') ?: 'C:\\ProgramData') . '/DroneWatch' : '/var/lib/drone_watch');
+$SQLITE_FIX  = ON_WINDOWS ? 'enable extension=pdo_sqlite in php.ini and restart PHP'
+                          : 'sudo apt install php-sqlite3 && sudo systemctl restart apache2';
 $DB_PATH     = "$DATA_DIR/drone_watch.db";
 $STATUS_PATH = "$DATA_DIR/status.json";
 $REQUEST_DIR = "$DATA_DIR/requests";   // report requests for the scanner to email
@@ -31,7 +36,8 @@ function db() {
     global $DB_PATH;
     if (!is_readable($DB_PATH)) return null;
     if (!extension_loaded('pdo_sqlite')) {
-        throw new RuntimeException('PHP SQLite driver missing: run "sudo apt install php-sqlite3 && sudo systemctl restart apache2"');
+        global $SQLITE_FIX;
+        throw new RuntimeException("PHP SQLite driver missing: $SQLITE_FIX");
     }
     $pdo = new PDO("sqlite:$DB_PATH", null, null, [PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION]);
     $pdo->exec('PRAGMA query_only = 1');
@@ -111,7 +117,7 @@ if ($api === 'config') {
         'running'   => $status && (microtime(true) - $status['heartbeat']) < $OFFLINE_AFTER,
         'dashboard' => [
             'php_version'   => PHP_VERSION,
-            'sqlite_driver' => extension_loaded('pdo_sqlite') ? 'installed' : 'MISSING (sudo apt install php-sqlite3)',
+            'sqlite_driver' => extension_loaded('pdo_sqlite') ? 'installed' : "MISSING ($SQLITE_FIX)",
             'database'      => is_readable($DB_PATH) ? $DB_PATH : "$DB_PATH (not readable)",
             'report_queue'  => is_writable($REQUEST_DIR) ? 'ready' : "$REQUEST_DIR not writable (restart the scanner)",
         ],
@@ -371,8 +377,8 @@ location to local police, who can query the FAA. Rows in red came inside your al
   <div class="box">
     <h3><span id="cfg-title">CONFIGURATION</span><button id="cfg-close" aria-label="Close">✕</button></h3>
     <div id="cfg-body"><div class="empty">Loading…</div></div>
-    <div class="note">Read-only. To change settings, edit <code>/etc/drone_watch.conf</code> on the Pi and run
-      <code>sudo systemctl restart drone-watch</code>. The mail password is never shown.</div>
+    <div class="note">Read-only. To change settings, edit the config file shown under SCANNER and restart
+      the scanner (on the Pi: <code>sudo systemctl restart drone-watch</code>). The mail password is never shown.</div>
   </div>
 </div>
 
@@ -678,7 +684,7 @@ async function showConfig() {
     if (c.error) throw new Error(c.error);
     const s = c.scanner;
     $("cfg-body").innerHTML = s ? [
-      cfgSection("SCANNER", { running: c.running, config_file: s.config_file, data_dir: s.data_dir,
+      cfgSection("SCANNER", { running: c.running, platform: s.platform, config_file: s.config_file, data_dir: s.data_dir,
                               bluetooth: s.receivers.bluetooth, wifi: s.receivers.wifi }),
       cfgSection("HOME AREA", s.home),
       cfgSection("ALERTS", s.alerts),
