@@ -65,7 +65,10 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     $str = fn(string $k): string => is_string($_POST[$k] ?? null) ? $_POST[$k] : '';
     $email = trim($str('email'));
     $station = trim($str('station'));
-    if ($str('website') !== '' || !form_token_ok($str('token')) || !same_origin()) {
+    $why = $str('dw_hp_x') !== '' ? 'honeypot filled' : (!form_token_ok($str('token')) ? 'bad or stale token'
+         : (!same_origin() ? 'cross-site origin' : ''));
+    if ($why !== '') {
+        error_log("dronewatch-shared: registration refused ($why) from " . client_ip());
         // Bot (honeypot filled, too fast, stale or forged form) or a form posted from another site.
         $error = 'The form expired or could not be checked. Please reload the page and try again.';
     } elseif (strlen($email) > 254 || !filter_var($email, FILTER_VALIDATE_EMAIL)) {
@@ -172,8 +175,9 @@ api_key = <?= h($key) ?></pre>
 
     <input type="hidden" name="token" value="<?= h(form_token()) ?>">
     <div class="hp" aria-hidden="true">
-      <label for="website">Leave this empty</label>
-      <input type="text" id="website" name="website" tabindex="-1" autocomplete="off">
+      <label for="dw_hp_x">Leave this empty</label>
+      <input type="text" id="dw_hp_x" name="dw_hp_x" tabindex="-1" autocomplete="off"
+             data-lpignore="true" data-1p-ignore data-bwignore data-form-type="other">
     </div>
 
     <label class="check"><input type="checkbox" name="agree" value="1" required>
