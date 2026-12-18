@@ -14,6 +14,7 @@
  *   index.php              -> the dashboard page
  *   index.php?api=status   -> live JSON (heartbeat + drones in range + trails)
  *   index.php?api=history  -> JSON summary of the last N hours (default 24)
+ *   index.php?api=track    -> every logged position of one drone in the last N hours
  *   index.php?api=csv      -> CSV export of every sighting (evidence file)
  */
 
@@ -107,6 +108,34 @@ if ($api === 'history') {
         $rows = $q->fetchAll(PDO::FETCH_ASSOC);
     }
     json_out($rows);
+}
+
+if ($api === 'track') {
+    // All drone and operator positions logged for one drone in the period the history table shows.
+    $drone = (string)($_GET['drone'] ?? '');
+    if (!preg_match('/^[A-Za-z0-9 :._-]{1,40}$/', $drone)) {
+        http_response_code(400);
+        json_out(['error' => 'invalid drone id']);
+    }
+    $hours = max(1, min(24 * 90, (int)($_GET['hours'] ?? 24)));
+    $status = is_readable($STATUS_PATH) ? json_decode(file_get_contents($STATUS_PATH), true) : null;
+    $points = [];
+    if ($pdo = db()) {
+        $q = $pdo->prepare("SELECT ts, lat, lon, height_m, speed_ms, dist_home_m, inside_radius, op_lat, op_lon
+            FROM sightings
+            WHERE uas_id = ? AND (lat IS NOT NULL OR op_lat IS NOT NULL)
+              AND datetime(ts) >= datetime('now','localtime', ?)
+            ORDER BY ts LIMIT 20000");
+        $q->execute([$drone, "-$hours hours"]);
+        $points = $q->fetchAll(PDO::FETCH_NUM);
+    }
+    json_out([
+        'drone'  => $drone,
+        'home'   => $status['home'] ?? null,
+        'radius' => $status['radius'] ?? null,
+        // [ts, lat, lon, height_m, speed_ms, dist_home_m, inside_radius, op_lat, op_lon]
+        'points' => $points,
+    ]);
 }
 
 if ($api === 'config') {
@@ -290,6 +319,11 @@ if ($api === 'csv') {
   .dm-actions { display: flex; gap: 8px; padding: 10px 16px 16px; flex-wrap: wrap; }
   .mono { font-family: inherit; user-select: all; color: #fff; }
   .modal .note { padding: 10px 16px 16px; font-size: 11px; color: var(--dim); }
+  #track-modal .box { width: min(1000px, 100%); max-height: 92vh; display: flex; flex-direction: column; }
+  #track-map { height: min(65vh, 620px); background: #000; flex: none; }
+  .track-legend { display: flex; flex-wrap: wrap; gap: 6px 16px; padding: 10px 16px; font-size: 11px; color: var(--dim); }
+  .track-legend i { display: inline-block; width: 12px; height: 12px; margin-right: 6px; vertical-align: -2px; }
+  .track-legend a { color: var(--op); margin-left: auto; }
 
   table { width: 100%; border-collapse: collapse; font-size: 12px; }
   th, td { padding: 8px 12px; text-align: left; border-bottom: 1px solid var(--line); white-space: nowrap; }
@@ -370,6 +404,14 @@ location to local police, who can query the FAA. Rows in red came inside your al
     <div id="dm-msg"></div>
     <div id="dm-info"></div>
     <div class="dm-actions" id="dm-actions"></div>
+  </div>
+</div>
+
+<div class="modal" id="track-modal" role="dialog" aria-modal="true" aria-labelledby="tm-title">
+  <div class="box">
+    <h3><span id="tm-title">FLIGHT MAP</span><button id="tm-close" aria-label="Close">✕</button></h3>
+    <div id="track-map"></div>
+    <div class="track-legend" id="tm-legend"></div>
   </div>
 </div>
 
@@ -540,7 +582,8 @@ async function loadHistory() {
       <td>${esc(label(r.uas_id))}</td><td>${esc(r.maker || "–")}</td><td>${esc(r.ua_type || "–")}</td>
       <td>${esc(r.first_seen.replace("T", " "))}</td><td>${esc(r.last_seen.replace("T", " "))}</td>
       <td>${r.hits}</td><td>${fmt(r.closest, " m")}</td><td>${fmt(r.max_height, " m")}</td>
-      <td>${r.op_lat != null ? `<a style="color:var(--op)" target="_blank"
+      <td>${r.op_lat != null ? `<a class="track-link" style="color:var(--op)" target="_blank"
+           data-track="${esc(r.uas_id)}" title="Show every logged position of this drone on a map"
            href="https://www.openstreetmap.org/?mlat=${r.op_lat}&mlon=${r.op_lon}#map=18/${r.op_lat}/${r.op_lon}">
            ${(+r.op_lat).toFixed(5)}, ${(+r.op_lon).toFixed(5)}</a>` : "–"}</td>
       <td>${esc(r.self_id || "")}</td>
@@ -599,6 +642,11 @@ async function sendReport(drone) {
 document.addEventListener("click", ev => {
   const b = ev.target.closest(".mail-btn");
   if (b) { ev.stopPropagation(); sendReport(b.dataset.drone); return; }
+  // Operator location link: open the flight map (ctrl/cmd-click still opens OpenStreetMap in a new tab).
+  const t = ev.target.closest("a[data-track]");
+  if (t && HAS_MAP && !(ev.ctrlKey || ev.metaKey || ev.shiftKey || ev.button)) {
+    ev.preventDefault(); openTrack(t.dataset.track); return;
+  }
   if (ev.target.closest("a, .modal")) return;          // links and dialogs handle themselves
   const entry = ev.target.closest("[data-drone]");
   if (!entry) return;
@@ -668,6 +716,84 @@ async function renameDrone(name) {
   } catch (e) { msg("Not saved: " + e.message, "fail"); }
 }
 
+// ----- Flight map: every logged position of one drone in the history period -----
+let trackMap = null, trackLayer = null, trackReq = 0;
+function trackTime(ts) { return esc(String(ts).replace("T", " ").slice(0, 19)); }
+async function openTrack(serial) {
+  const req = ++trackReq;
+  const hours = $("hours").value;
+  const period = $("hours").selectedOptions[0].textContent;
+  $("tm-title").textContent = "FLIGHT MAP · " + label(serial);
+  $("tm-legend").innerHTML = "Loading…";
+  $("track-modal").classList.add("open");
+  if (!trackMap) {
+    trackMap = L.map("track-map", { preferCanvas: true });
+    L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {
+      maxZoom: 19, className: "dark-tiles", attribution: "© OpenStreetMap contributors" }).addTo(trackMap);
+  }
+  if (trackLayer) trackMap.removeLayer(trackLayer);
+  trackLayer = L.featureGroup().addTo(trackMap);
+  trackMap.invalidateSize();
+  try {
+    const r = await (await fetch(`?api=track&hours=${hours}&drone=${encodeURIComponent(serial)}`,
+                                 { cache: "no-store" })).json();
+    if (req !== trackReq) return;               // a newer request replaced this one
+    if (r.error) throw new Error(r.error);
+    const pts = r.points;
+    const flight = pts.filter(p => p[1] != null);
+    if (r.home) {
+      if (r.radius) L.circle(r.home, { radius: r.radius, color: "#ff4d5e", weight: 1, dashArray: "4 6",
+                                       fillOpacity: .05, interactive: false }).addTo(trackLayer);
+      L.circleMarker(r.home, { radius: 5, color: "#fff", fillColor: "#fff", fillOpacity: 1 })
+        .bindTooltip("Home").addTo(trackLayer);
+    }
+    // Flight path, then each logged position as a dot (red when inside the alert radius).
+    if (flight.length > 1) L.polyline(flight.map(p => [p[1], p[2]]),
+      { color: "#2ef2b4", weight: 2, opacity: .6 }).addTo(trackLayer);
+    flight.forEach((p, i) => {
+      const inside = +p[6] === 1, edge = i === 0 || i === flight.length - 1;
+      L.circleMarker([p[1], p[2]], { radius: edge ? 6 : 3, weight: edge ? 2 : 1,
+        color: inside ? "#ff4d5e" : "#2ef2b4", fillColor: edge ? "#fff" : (inside ? "#ff4d5e" : "#2ef2b4"),
+        fillOpacity: .9 })
+        .bindTooltip(`${i === 0 ? "<b>First position</b><br>" : i === flight.length - 1 ? "<b>Last position</b><br>" : ""}
+          ${trackTime(p[0])}<br>Height ${fmt(p[3], " m")} · ${fmt(p[4], " m/s", 1)}<br>${fmt(p[5], " m from home")}`)
+        .addTo(trackLayer);
+    });
+    // Operator / takeoff positions: one diamond per distinct spot, with when it was reported there.
+    const ops = new Map();
+    for (const p of pts) if (p[7] != null) {
+      const k = (+p[7]).toFixed(5) + "," + (+p[8]).toFixed(5);
+      const o = ops.get(k) || { pos: [p[7], p[8]], first: p[0], last: p[0], n: 0 };
+      o.last = p[0]; o.n++; ops.set(k, o);
+    }
+    const opList = [...ops.values()];
+    if (opList.length > 1) L.polyline(opList.map(o => o.pos),
+      { color: "#58a6ff", weight: 1, dashArray: "3 5" }).addTo(trackLayer);
+    for (const o of opList) L.marker(o.pos, { icon: opIcon })
+      .bindTooltip(`<b>Operator / takeoff</b><br>${(+o.pos[0]).toFixed(5)}, ${(+o.pos[1]).toFixed(5)}<br>
+        ${trackTime(o.first)}${o.n > 1 ? " – " + trackTime(o.last).slice(11) : ""} · ${o.n} report${o.n > 1 ? "s" : ""}`)
+      .addTo(trackLayer);
+    const lastOp = opList.length ? opList[opList.length - 1].pos : null;
+    $("tm-legend").innerHTML = `
+      <span><i style="background:#2ef2b4;border-radius:50%"></i>${flight.length} drone position${flight.length === 1 ? "" : "s"}</span>
+      <span><i style="background:#ff4d5e;border-radius:50%"></i>inside radius</span>
+      <span><i style="background:#58a6ff;transform:rotate(45deg) scale(.8)"></i>${opList.length} operator location${opList.length === 1 ? "" : "s"}</span>
+      <span>last ${esc(period)}${pts.length >= 20000 ? " (first 20,000 points)" : ""}</span>
+      ${lastOp ? `<a target="_blank" rel="noopener"
+        href="https://www.openstreetmap.org/?mlat=${lastOp[0]}&mlon=${lastOp[1]}#map=18/${lastOp[0]}/${lastOp[1]}">Open operator location in OpenStreetMap ↗</a>` : ""}`;
+    trackMap.invalidateSize();
+    if (trackLayer.getLayers().length && (flight.length || opList.length)) {
+      const b = L.latLngBounds([...flight.map(p => [p[1], p[2]]), ...opList.map(o => o.pos)]);
+      trackMap.fitBounds(b, { padding: [30, 30], maxZoom: 18 });
+    } else if (r.home) trackMap.setView(r.home, 17);
+  } catch (e) {
+    if (req === trackReq) $("tm-legend").textContent = "Could not load: " + e.message;
+  }
+}
+const closeTrack = () => { $("track-modal").classList.remove("open"); trackReq++; };
+$("tm-close").onclick = closeTrack;
+$("track-modal").onclick = ev => { if (ev.target === $("track-modal")) closeTrack(); };
+
 // ----- Configuration viewer -----
 function cfgSection(title, obj) {
   if (!obj) return "";
@@ -700,7 +826,7 @@ const closeConfig = () => $("cfg-modal").classList.remove("open");
 $("cfg-open").onclick = showConfig;
 $("cfg-close").onclick = closeConfig;
 $("cfg-modal").onclick = ev => { if (ev.target === $("cfg-modal")) closeConfig(); };
-document.addEventListener("keydown", ev => { if (ev.key === "Escape") { closeConfig(); closeDrone(); } });
+document.addEventListener("keydown", ev => { if (ev.key === "Escape") { closeConfig(); closeDrone(); closeTrack(); } });
 
 $("hours").onchange = loadHistory;
 setInterval(() => $("clock").textContent = new Date().toLocaleTimeString(), 1000);
