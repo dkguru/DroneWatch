@@ -75,7 +75,7 @@ function start_request(string $contentType, string $csp): void
     header("Content-Security-Policy: $csp");
     header('X-Content-Type-Options: nosniff');
     header('X-Frame-Options: DENY');
-    header('Referrer-Policy: no-referrer');
+    header('Referrer-Policy: same-origin');      // no-referrer makes browsers send "Origin: null" on form posts
     header('Cross-Origin-Resource-Policy: same-origin');
     header('Permissions-Policy: camera=(), microphone=(), geolocation=()');
     header('Cache-Control: no-store');

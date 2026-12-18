@@ -35,8 +35,10 @@ function turnstile_ok(string $token): bool
 /** Browsers send Origin on form posts; a post from another site is refused. */
 function same_origin(): bool
 {
+    $site = (string)($_SERVER['HTTP_SEC_FETCH_SITE'] ?? '');
+    if ($site !== '') return $site === 'same-origin' || $site === 'none';   // modern browsers say it directly
     $origin = (string)($_SERVER['HTTP_ORIGIN'] ?? '');
-    if ($origin === '') return true;                 // older browsers; the form token still applies
+    if ($origin === '' || $origin === 'null') return true;   // older browsers; the form token still applies
     $u = parse_url($origin);
     $host = ($u['host'] ?? '') . (isset($u['port']) ? ':' . $u['port'] : '');
     return $host !== '' && strcasecmp($host, (string)($_SERVER['HTTP_HOST'] ?? '')) === 0;
