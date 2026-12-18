@@ -161,5 +161,23 @@ php admin.php purge EMAIL          delete every position that station uploaded
 php admin.php check                look for unsafe settings
 ```
 
+### Web admin over Tailscale (manage.php)
+
+`manage.php` shows the same list and stats in a browser and has buttons for
+a new key, disable/enable and deleting a station's positions. It is never
+public: the public site does not route to it, and it answers 404 unless the
+request comes from 127.0.0.1 with a `Tailscale-User-Login` header naming a
+login listed in `admin_logins` in `config.php`. Set it up with a second
+nginx server that listens on `127.0.0.1:8081` and only serves
+`/dronewatch/manage.php`, then:
+
+```
+sudo tailscale serve --bg --https=443 http://127.0.0.1:8081
+```
+
+Open `https://<machine>.<tailnet>.ts.net/` from a device on the tailnet.
+`tailscale serve` adds the login header itself and drops any copy a client
+sends.
+
 Back up by copying the database file (or `sqlite3 db ".backup copy.db"`
 while it is in use).

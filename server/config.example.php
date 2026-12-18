@@ -46,4 +46,8 @@ return [
     'max_points_per_upload' => 2000,
     'max_points_per_key_per_day' => 200000,  // about 40 MB a day per station at most
     'max_point_age_days' => 400,             // older positions are refused
+
+    // Tailscale logins (e.g. 'you@example.com') allowed on manage.php, the web
+    // admin that is only reachable through "tailscale serve". Empty: page is off.
+    'admin_logins' => [],
 ];
