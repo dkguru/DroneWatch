@@ -52,7 +52,8 @@ map_tiles = yes
 # 1. Register your station at the server's register.php page to get a key.
 # 2. Fill in server and api_key, set enabled = yes, then run --test-share.
 enabled = no
-server = https://example.net/dronewatch
+# The shared Drone Watch server (the default). Change only to use another one.
+server = https://vps-1b3e6768.vps.ovh.us/dronewatch
 api_key =
 # How often to upload new positions
 interval_minutes = 5
