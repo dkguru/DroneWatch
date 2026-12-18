@@ -8,34 +8,77 @@
 // GET shows the form, POST creates the account. The key is shown once (or
 // emailed, with 'verify_email' => true) and only its hash is stored.
 
+declare(strict_types=1);
 require __DIR__ . '/lib.php';
 
-header('Content-Type: text/html; charset=utf-8');
-header("Content-Security-Policy: default-src 'none'; style-src 'unsafe-inline'; form-action 'self'");
-header('X-Frame-Options: DENY');
-header('Referrer-Policy: no-referrer');
-header('Cache-Control: no-store');
-
 $cfg = settings();
+$turnstile = $cfg['turnstile_site_key'] !== '' && $cfg['turnstile_secret'] !== '';
+$ts_origin = 'https://challenges.cloudflare.com';
+start_request('text/html; charset=utf-8',
+    "default-src 'none'; style-src 'unsafe-inline'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'"
+    . ($turnstile ? "; script-src $ts_origin; frame-src $ts_origin; connect-src $ts_origin" : ''));
+
+/** Optional Cloudflare Turnstile check ("are you a person"), when configured. */
+function turnstile_ok(string $token): bool
+{
+    $ctx = stream_context_create(['http' => [
+        'method' => 'POST', 'timeout' => 10, 'ignore_errors' => true,
+        'header' => "Content-Type: application/x-www-form-urlencoded\r\n",
+        'content' => http_build_query(['secret' => settings()['turnstile_secret'],
+                                       'response' => $token, 'remoteip' => client_ip()]),
+    ]]);
+    $r = @file_get_contents('https://challenges.cloudflare.com/turnstile/v0/siteverify', false, $ctx);
+    $j = is_string($r) ? json_decode($r, true) : null;
+    return is_array($j) && ($j['success'] ?? false) === true;
+}
+
+/** Browsers send Origin on form posts; a post from another site is refused. */
+function same_origin(): bool
+{
+    $origin = (string)($_SERVER['HTTP_ORIGIN'] ?? '');
+    if ($origin === '') return true;                 // older browsers; the form token still applies
+    $u = parse_url($origin);
+    $host = ($u['host'] ?? '') . (isset($u['port']) ? ':' . $u['port'] : '');
+    return $host !== '' && strcasecmp($host, (string)($_SERVER['HTTP_HOST'] ?? '')) === 0;
+}
+
+function send_key_mail(string $to, string $subject, string $body): bool
+{
+    $from = settings()['mail_from'];
+    $headers = ['Content-Type' => 'text/plain; charset=utf-8'];
+    if ($from !== '' && !preg_match('/[\r\n]/', $from)) $headers['From'] = $from;
+    return mail($to, $subject, $body, $headers);
+}
+
 $error = '';
 $key = '';
 $mailed = false;
 $email = '';
 $station = '';
 
+if (!in_array($_SERVER['REQUEST_METHOD'], ['GET', 'HEAD', 'POST'], true)) {
+    header('Allow: GET, POST');
+    fail(405, 'method not allowed');
+}
+
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
-    $email = trim((string)($_POST['email'] ?? ''));
-    $station = trim((string)($_POST['station'] ?? ''));
-    if (($_POST['website'] ?? '') !== '') {
-        $error = 'Registration failed.';                       // honeypot field filled in: a bot
-    } elseif (!filter_var($email, FILTER_VALIDATE_EMAIL) || strlen($email) > 254) {
+    $str = fn(string $k): string => is_string($_POST[$k] ?? null) ? $_POST[$k] : '';
+    $email = trim($str('email'));
+    $station = trim($str('station'));
+    if ($str('website') !== '' || !form_token_ok($str('token')) || !same_origin()) {
+        // Bot (honeypot filled, too fast, stale or forged form) or a form posted from another site.
+        $error = 'The form expired or could not be checked. Please reload the page and try again.';
+    } elseif (strlen($email) > 254 || !filter_var($email, FILTER_VALIDATE_EMAIL)) {
         $error = 'Please enter a valid email address.';
-    } elseif (!preg_match('/^[^\x00-\x1f\x7f]{0,40}$/u', $station)) {
-        $error = 'The station name can be up to 40 characters.';
-    } elseif (empty($_POST['agree'])) {
+    } elseif (strlen($station) > 160 || !preg_match('/^[^\p{C}<>]{0,40}$/u', $station)) {
+        $error = 'The station name can be up to 40 characters, without < or >.';
+    } elseif ($str('agree') !== '1') {
         $error = 'Please tick the box to agree that the flight data you upload is shared publicly.';
-    } elseif (!rate_ok('register', client_ip(), (int)$cfg['registrations_per_ip_per_day'], 86400)) {
-        $error = 'Too many registrations from your address today. Please try again tomorrow.';
+    } elseif (!rate_ok('register', client_ip(), (int)$cfg['registrations_per_ip_per_day'], 86400)
+              || !rate_ok('register-all', '*', (int)$cfg['registrations_per_day'], 86400)) {
+        $error = 'Too many registrations right now. Please try again tomorrow.';
+    } elseif ($turnstile && !turnstile_ok($str('cf-turnstile-response'))) {
+        $error = 'The "are you a person" check failed. Please try again.';
     } else {
         $new = new_api_key();
         try {
@@ -46,8 +89,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                       . "Put it in the [share] section of your drone_watch.conf:\n\n"
                       . "    [share]\n    enabled = yes\n    api_key = $new\n\n"
                       . "Then restart the scanner. Keep the key private: anyone with it can upload as you.\n";
-                $headers = $cfg['mail_from'] ? ['From' => $cfg['mail_from']] : [];
-                $mailed = mail($email, $cfg['site_name'] . ': your API key', $body, $headers);
+                $mailed = send_key_mail($email, $cfg['site_name'] . ': your API key', $body);
                 if (!$mailed) {
                     db()->prepare('DELETE FROM accounts WHERE email = ?')->execute([$email]);
                     $error = 'We could not send the email. Please try again later.';
@@ -56,8 +98,14 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 $key = $new;
             }
         } catch (PDOException $e) {
-            if (str_contains($e->getMessage(), 'UNIQUE')) {
-                $error = 'That email address is already registered. If you lost your key, ask the site owner to reset it.';
+            if (str_contains($e->getMessage(), 'UNIQUE') && $cfg['verify_email']) {
+                // Same answer as a new registration, so the page never reveals who is registered.
+                send_key_mail($email, $cfg['site_name'] . ': already registered',
+                    "Someone (hopefully you) tried to register this address again. It already has an API key.\n"
+                    . "If you lost it, ask the site owner to reset it. If this wasn't you, ignore this email.\n");
+                $mailed = true;
+            } elseif (str_contains($e->getMessage(), 'UNIQUE')) {
+                $error = 'This email address cannot be registered again. If you lost your key, ask the site owner to reset it.';
             } else {
                 error_log('register: ' . $e->getMessage());
                 $error = 'Something went wrong on our side. Please try again later.';
@@ -107,7 +155,7 @@ api_key = <?= h($key) ?></pre>
     Keep the key private. Anyone who has it can upload data as your station.
   </div>
 <?php elseif ($mailed): ?>
-  <div class="ok"><strong>Check your email.</strong> We sent your API key to <?= h($email) ?>.</div>
+  <div class="ok"><strong>Check your email.</strong> We sent an email to <?= h($email) ?> with what to do next.</div>
 <?php else: ?>
   <?php if ($error): ?><p class="err"><?= h($error) ?></p><?php endif; ?>
   <p>What gets shared: each drone's Remote ID, type and maker, and its flight path (position, height,
@@ -122,14 +170,19 @@ api_key = <?= h($key) ?></pre>
     <input type="text" id="station" name="station" maxlength="40" value="<?= h($station) ?>"
            placeholder="e.g. West Linn backyard">
 
+    <input type="hidden" name="token" value="<?= h(form_token()) ?>">
     <div class="hp" aria-hidden="true">
       <label for="website">Leave this empty</label>
-      <input type="text" id="website" name="website" tabindex="-1">
+      <input type="text" id="website" name="website" tabindex="-1" autocomplete="off">
     </div>
 
     <label class="check"><input type="checkbox" name="agree" value="1" required>
       I agree that the drone flight data my station uploads is shared publicly with other users.</label>
 
+<?php if ($turnstile): ?>
+    <div class="cf-turnstile" data-sitekey="<?= h($cfg['turnstile_site_key']) ?>" data-theme="dark" style="margin-top:16px"></div>
+    <script src="https://challenges.cloudflare.com/turnstile/v0/api.js" async defer></script>
+<?php endif; ?>
     <button type="submit">Get my API key</button>
   </form>
 <?php endif; ?>

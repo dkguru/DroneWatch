@@ -54,6 +54,7 @@ import json
 import smtplib
 import ssl
 import urllib.error
+import urllib.parse
 import urllib.request
 from email.message import EmailMessage
 
@@ -437,8 +438,9 @@ def share_points(rows):
 def share_post(s, points):
     """POST points to the server; returns its JSON reply or raises RuntimeError."""
     url = s.get("server", "").strip().rstrip("/")
-    if not url.startswith(("https://", "http://")):
-        raise RuntimeError("[share] server is not set to an http(s):// address")
+    host = urllib.parse.urlsplit(url).hostname or ""
+    if not (url.startswith("https://") or (url.startswith("http://") and host in ("localhost", "127.0.0.1"))):
+        raise RuntimeError("[share] server must be an https:// address (the API key must not travel unencrypted)")
     if not url.endswith(".php"):
         url += "/upload.php"
     key = s.get("api_key", "").strip()

@@ -18,12 +18,13 @@ There is no viewing interface yet; the data is stored so one can be added later.
 | `lib.php` | Shared code: settings, database schema, rate limits, key hashing. |
 | `config.example.php` | Settings template. Copy to `config.php`. |
 | `admin.php` | Command-line admin: list stations, stats, reset or disable a key. |
-| `.htaccess`, `data/.htaccess` | Block web access to everything except the two pages (Apache). |
+| `.htaccess` | Blocks web access to everything except the two pages, and sets safe PHP limits (Apache, LiteSpeed). |
+| `.user.ini` | The same PHP limits for hosts that run PHP as FPM/CGI. |
 
 ## What is stored
 
-- **accounts:** email (never shown to anyone), station name, a SHA-256 hash of
-  the API key (the key itself is never stored), creation time and IP, last
+- **accounts:** email (never shown to anyone), station name, a keyed
+  (HMAC-SHA256) hash of the API key (the key itself is never stored), creation time and IP, last
   upload, point count, and a disabled flag.
 - **points:** one row per drone position: station, Remote ID, ID type, maker,
   aircraft type, time (UTC), latitude, longitude, altitude, height, speed,
@@ -45,25 +46,30 @@ In order of effort:
 
 1. **Shared PHP web hosting** (a few dollars a month, often already paid for).
    Upload the `server/` folder, for example as `public_html/dronewatch/`.
-   The `.htaccess` files protect the code and the database on Apache and
-   LiteSpeed hosts. Better still, set `db_path` in `config.php` to a folder
-   outside `public_html`.
+   The database goes two folders up by default (for example
+   `/home/you/dronewatch-data/`), outside `public_html`, where the web server
+   can never hand it out.
 2. **A small Linux VM** (free tiers or the cheapest VPS plans) with nginx or
    Apache and PHP-FPM, plus a free Let's Encrypt certificate.
 3. **The Raspberry Pi itself**, if it is reachable from the internet over
    HTTPS. Free, but it exposes your home connection, so 1 or 2 is better.
 
-Use HTTPS: API keys travel in a request header.
+HTTPS is required: the pages refuse plain HTTP, because API keys and email
+addresses would otherwise travel unencrypted.
 
 ### Install (shared hosting or Apache)
 
-1. Copy the files in `server/` to the web folder.
+1. Copy the files in `server/` to the web folder, including the hidden
+   `.htaccess` and `.user.ini`.
 2. Copy `config.example.php` to `config.php` and edit it. Make sure the
-   folder that holds `db_path` is writable by the web server.
-3. Open `https://your-site/dronewatch/register.php` and register a test
+   folder that holds `db_path` is outside the web root and writable by PHP.
+   Behind Cloudflare, set `client_ip_header`.
+3. Run `php admin.php check` over SSH (or your host's terminal), if you have
+   one.
+4. Open `https://your-site/dronewatch/register.php` and register a test
    station. The database is created on the first request.
-4. Check that `https://your-site/dronewatch/lib.php`, `config.php` and
-   `data/` all return 403 or 404.
+5. Check that `https://your-site/dronewatch/lib.php`, `config.php`,
+   `admin.php` and `README.md` all return 403 or 404.
 5. On a station, put the key and `server = https://your-site/dronewatch` in
    `[share]`, then run `sudo python3 drone_watch.py --test-share`.
 
@@ -73,6 +79,7 @@ nginx ignores `.htaccess`, so block the private files yourself:
 
 ```nginx
 location /dronewatch/ {
+    client_max_body_size 5m;
     location ~ ^/dronewatch/(register|upload)\.php$ {
         include snippets/fastcgi-php.conf;
         fastcgi_pass unix:/run/php/php8.2-fpm.sock;
@@ -80,6 +87,28 @@ location /dronewatch/ {
     return 404;
 }
 ```
+
+## Security
+
+The data is valuable, so expect people to try to break in, spam it or fill
+it with junk. What the server does about each:
+
+| Threat | Protection |
+|---|---|
+| Stealing the database | Kept outside the web root; the pages refuse to run if it is inside (unless you override). File mode 600. Only register.php and upload.php are reachable; lib.php, config.php and admin.php answer 404 even if the .htaccess is missing. |
+| Stealing keys | Keys are 160 random bits and only an HMAC of each is stored, with a secret made on first run. HTTPS is required (plain HTTP is refused), keys are only accepted in headers, never in the address, and the scanner refuses to send a key over plain HTTP. |
+| Guessing keys | An address that sends 20 wrong keys in an hour is locked out for that hour. |
+| SQL injection | Every query uses bound parameters with real (not emulated) prepared statements; SQLite's `trusted_schema` is off. |
+| Script injection (XSS) | Everything shown on the page is escaped. Strict Content-Security-Policy (no scripts at all unless Turnstile is on), `nosniff`, no framing. Station names and drone text fields with `<`, `>` or control characters are refused. |
+| Fake registrations, bots | Signed form token that expires after an hour and must be at least 3 seconds old, hidden honeypot field, Origin check against cross-site posts, 5 registrations per address and 100 in total per day, and optional Cloudflare Turnstile. With `verify_email`, the key goes by email and the page never says whether an address is registered. |
+| Flooding the disk | At most 2000 points and 4 MB per upload, 120 uploads per hour and 200,000 points per day per station. JSON nesting is limited to the 3 levels a real upload uses. |
+| Junk or fake data | Each point is checked: real calendar date, not in the future, not older than 400 days, coordinates in range, numbers only where numbers belong, IDs limited to the characters Remote ID uses. Every point records which station sent it, so `php admin.php purge EMAIL` removes a bad station's data and `disable` blocks it. |
+| Information leaks | PHP errors are logged, never shown. Error replies say nothing about files, SQL or versions. `X-Powered-By` is removed. |
+
+Nothing on a public server is perfectly safe. Also worth doing: keep PHP
+updated, put the site behind Cloudflare (free) for DDoS protection, back up
+the database file regularly, and check `php admin.php list` now and then for
+stations uploading oddly large amounts.
 
 ## Registration
 
@@ -89,8 +118,7 @@ On success the key (`dw_` and 40 hex characters) is shown once. With
 the address is real; this needs a host where PHP `mail()` works.
 
 Each email address can register once. Lost keys are reset by the server's
-owner with `php admin.php reset-key EMAIL`. A hidden honeypot field and a
-limit of 5 registrations per IP address per day keep out simple bots.
+owner with `php admin.php reset-key EMAIL`.
 
 ## Upload API
 
@@ -114,8 +142,10 @@ rest is optional. Up to 2000 points per request and 4 MB per body.
 | `200 {"ok": true, "station": "...", "accepted": n, "duplicates": n, "rejected": n}` | Stored. Rejected points failed validation (bad time, ID or position). |
 | `400` | Body is not `{"points": [...]}`. |
 | `401` / `403` | Unknown, malformed or disabled key. |
+| `403` | Plain HTTP (HTTPS is required). |
+| `405` / `415` | Not a POST, or not `Content-Type: application/json`. |
 | `413` | Too many points or too large. |
-| `429` | More than 120 uploads per key per hour (`Retry-After` header). |
+| `429` | Upload or daily limit reached, or too many wrong keys from this address (`Retry-After` header). |
 
 An empty `points` list only checks the key; `--test-share` uses that.
 
@@ -127,6 +157,8 @@ php admin.php stats                totals and database size
 php admin.php reset-key EMAIL      issue a new key (the old one stops working)
 php admin.php disable EMAIL        refuse further uploads from that station
 php admin.php enable EMAIL
+php admin.php purge EMAIL          delete every position that station uploaded
+php admin.php check                look for unsafe settings
 ```
 
 Back up by copying the database file (or `sqlite3 db ".backup copy.db"`

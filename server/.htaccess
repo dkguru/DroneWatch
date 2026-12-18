@@ -1,11 +1,25 @@
-# Only register.php and upload.php are meant to be reached from the web.
-<FilesMatch "^(lib|config|config\.example|admin)\.php$">
+# Drone Watch shared server: only register.php and upload.php are web pages.
+Options -Indexes -MultiViews
+DirectoryIndex register.php
+
+<FilesMatch ".">
     Require all denied
 </FilesMatch>
-<FilesMatch "\.(db|db-wal|db-shm|md)$">
-    Require all denied
+<FilesMatch "^(register|upload)\.php$">
+    Require all granted
 </FilesMatch>
-Options -Indexes
+
+# PHP for Apache module installs (FPM/CGI hosts read .user.ini instead)
+<IfModule mod_php.c>
+    php_flag display_errors Off
+    php_flag log_errors On
+    php_value post_max_size 5M
+    php_value max_input_vars 50
+    php_flag file_uploads Off
+</IfModule>
+
+LimitRequestBody 5242880
+
 # Pass the Authorization header through to PHP on hosts running PHP as CGI/FPM.
 # (The scanner also sends the key as X-Api-Key, which always gets through.)
 <IfModule mod_rewrite.c>

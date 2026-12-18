@@ -23,5 +23,4 @@ __pycache__/
 
 # Shared server: real settings and database
 server/config.php
-server/data/*
-!server/data/.htaccess
+dronewatch-data/

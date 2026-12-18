@@ -10,6 +10,10 @@
 //   php admin.php reset-key EMAIL      issue a new key (the old one stops working)
 //   php admin.php disable EMAIL        refuse further uploads from this station
 //   php admin.php enable EMAIL
+//   php admin.php purge EMAIL          delete every position that station uploaded
+//   php admin.php check                look for unsafe settings
+
+declare(strict_types=1);
 
 if (PHP_SAPI !== 'cli') { http_response_code(404); exit; }
 require __DIR__ . '/lib.php';
@@ -54,7 +58,30 @@ switch ($cmd) {
         $db->prepare('UPDATE accounts SET disabled = ? WHERE id = ?')->execute([$cmd === 'disable' ? 1 : 0, $a['id']]);
         echo "{$a['email']}: {$cmd}d\n";
         break;
+    case 'purge':
+        $a = find($db, $arg);
+        $q = $db->prepare('DELETE FROM points WHERE account_id = ?');
+        $q->execute([$a['id']]);
+        $db->prepare('UPDATE accounts SET points = 0 WHERE id = ?')->execute([$a['id']]);
+        echo "Deleted {$q->rowCount()} positions from {$a['email']}. Run 'php admin.php disable {$a['email']}' to stop new ones.\n";
+        break;
+    case 'check':
+        $cfg = settings();
+        $ok = true;
+        $warn = function (string $m) use (&$ok) { $ok = false; echo "WARNING: $m\n"; };
+        if (!is_file(__DIR__ . '/config.php')) $warn('no config.php; using built-in defaults');
+        $dbp = $cfg['db_path'];
+        if (str_starts_with(realpath(dirname($dbp)) ?: dirname($dbp), __DIR__)) {
+            $warn("the database ($dbp) is inside the code folder, which is probably inside the web root");
+        }
+        $perm = @fileperms($dbp);
+        if ($perm !== false && ($perm & 0o077)) $warn(sprintf('database file permissions are %o; 600 is safer', $perm & 0o777));
+        if (!$cfg['require_https']) $warn('require_https is off: keys can travel unencrypted');
+        if ($cfg['db_in_web_root_ok']) $warn('db_in_web_root_ok is on: only safe on Apache with the .htaccess files');
+        if (!is_file(__DIR__ . '/.htaccess')) $warn('.htaccess is missing (fine on nginx if you block everything but register.php and upload.php)');
+        if ($ok) echo "No problems found. Also open lib.php, config.php and admin.php in a browser: each must give 403 or 404.\n";
+        break;
     default:
-        fwrite(STDERR, "Usage: php admin.php list | stats | reset-key EMAIL | disable EMAIL | enable EMAIL\n");
+        fwrite(STDERR, "Usage: php admin.php list | stats | check | reset-key EMAIL | disable EMAIL | enable EMAIL | purge EMAIL\n");
         exit(1);
 }
