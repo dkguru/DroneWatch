@@ -3,7 +3,7 @@
 // Copyright (c) 2026 Kianna Angelo and Jesper Angelo <kj@angelo.net>
 // Idea by Kianna Angelo
 // https://github.com/dkguru/DroneWatch
-// Version 1.1.0, last updated 2026-11-27
+// Version 1.2.0, last updated 2026-12-18
 /*
  * Drone Watch dashboard - live web view of drone_watch.py
  *
@@ -18,8 +18,8 @@
  *   index.php?api=csv      -> CSV export of every sighting (evidence file)
  */
 
-const DASHBOARD_VERSION = '1.1.0';
-const DASHBOARD_UPDATED = '2026-11-27';
+const DASHBOARD_VERSION = '1.2.0';
+const DASHBOARD_UPDATED = '2026-12-18';
 
 const ON_WINDOWS = PHP_OS_FAMILY === 'Windows';
 // Linux: /var/lib/drone_watch    Windows: C:\ProgramData\DroneWatch (same defaults as drone_watch.py)
@@ -815,6 +815,7 @@ async function showConfig() {
       cfgSection("HOME AREA", s.home),
       cfgSection("ALERTS", s.alerts),
       cfgSection("EMAIL", s.email),
+      s.share ? cfgSection("SHARING", s.share) : "",
       cfgSection("DASHBOARD", c.dashboard),
     ].join("") : `<div class="empty">The scanner hasn't published its settings yet.
       Update drone_watch.py and restart it.</div>` + cfgSection("DASHBOARD", c.dashboard);

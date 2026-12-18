@@ -20,3 +20,8 @@ __pycache__/
 .idea/
 *.swp
 .DS_Store
+
+# Shared server: real settings and database
+server/config.php
+server/data/*
+!server/data/.htaccess

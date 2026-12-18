@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: CC-BY-ND-4.0
-# Drone Watch 1.1.0, last updated 2026-11-27
+# Drone Watch 1.2.0, last updated 2026-12-18
 # Drone Watch settings
 # Copy to /etc/drone_watch.conf and protect it (it holds your mail password):
 #   sudo cp drone_watch.conf.example /etc/drone_watch.conf
@@ -42,3 +42,20 @@ dashboard_url = http://10.4.27.220/
 # Draw the flight path in sighting reports on OpenStreetMap tiles (yes / no).
 # Needs python3-pil; without it the path is drawn on a plain background.
 map_tiles = yes
+
+[share]
+# Optional, off by default: upload the drone flight paths you record to a
+# shared Drone Watch server, so everyone can see drones recorded everywhere.
+# Only the drone's Remote ID, maker, type and flight path (time, position,
+# height, speed, heading) are sent. Never the pilot / takeoff location, the
+# operator ID, your home location or radius. See README section 7.6.
+# 1. Register your station at the server's register.php page to get a key.
+# 2. Fill in server and api_key, set enabled = yes, then run --test-share.
+enabled = no
+server = https://example.net/dronewatch
+api_key =
+# How often to upload new positions
+interval_minutes = 5
+# no: share only what is recorded from now on.  yes: also upload everything
+# already in your log the first time sharing is switched on.
+upload_history = no

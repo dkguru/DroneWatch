@@ -12,12 +12,13 @@ the police or the FAA.
 | `drone_watch.conf.example` | Settings template: home location, radius and email alerts. Installed as `/etc/drone_watch.conf`. |
 | `systemd/drone-watch.service` | Service file that starts the scanner at boot. |
 | `README.md` | This document. |
+| `server/` | Optional shared server: a registration page that hands out API keys and an upload API that stores flight paths from every station. See section 7.6. |
 | `windows/` | Start scripts and an autostart installer for running on Windows (Bluetooth only). See section 10. |
 | `.gitattributes` | Keeps Windows line endings in the `windows/` scripts. |
 | `LICENSE` | CC BY-ND 4.0 license. |
 
 Repository: https://github.com/dkguru/DroneWatch
-Version: **1.1.0**, last updated 2026-11-27.
+Version: **1.2.0**, last updated 2026-12-18.
 Authors: Kianna Angelo and Jesper Angelo, kj@angelo.net. Idea by Kianna Angelo.
 Copyright notice: https://dkguru.wordpress.com/copyright/
 License: [CC BY-ND 4.0](https://creativecommons.org/licenses/by-nd/4.0/). See section 11.
@@ -719,6 +720,8 @@ view of the scanner's current settings:
 - **Alerts:** the alert settings
 - **Email:** the mail settings, with the password shown only as "set" or
   "not set"
+- **Sharing:** the shared-map settings and the last upload, with the API key
+  shown only as "set" or "not set"
 - **Dashboard:** checks for the dashboard itself, such as the PHP SQLite
   driver and whether the report queue is ready
 
@@ -770,6 +773,53 @@ must be running to rename a drone.
    you notified the operator that you don't want drones over your property.
 
 ---
+
+### 7.6 Sharing flight paths (optional)
+
+Drone Watch can upload the drone flights it records to a shared server, so
+that everyone running Drone Watch can later see drones recorded all over the
+place. It is **off** unless you switch it on.
+
+**What is shared:** for every logged position, the drone's Remote ID serial
+(or session ID), its ID type, maker and aircraft type, the time, and its
+latitude, longitude, altitude, height, speed and heading.
+
+**What is never shared:** the pilot or takeoff location, the operator ID, the
+free-text "self ID" message, your home location and radius, the MAC address
+and the signal strength. The scanner leaves them out before sending, and the
+server ignores them even if a client sends them.
+
+Be aware that the drones you record are, by nature, near your receiver: a
+map of all your uploads shows roughly where your station is (within the
+receiver's range, usually a few hundred metres to a kilometre).
+
+To switch it on:
+
+1. Open the server's registration page, for example
+   `https://example.net/dronewatch/register.php`, and register with your
+   email address. Copy the API key it shows: it is shown only once.
+2. Add it to `/etc/drone_watch.conf`:
+
+   ```ini
+   [share]
+   enabled = yes
+   server = https://example.net/dronewatch
+   api_key = dw_...
+   ```
+
+3. Check the key: `sudo python3 drone_watch.py --test-share`
+4. Restart: `sudo systemctl restart drone-watch`
+
+The scanner uploads new positions every `interval_minutes` (default 5). It
+remembers how far it got, so nothing is lost or sent twice when the network
+or the server is down; it catches up when it is back. By default only what is
+recorded after you switch sharing on is uploaded; set `upload_history = yes`
+before the first start to send your whole log. The result of the last upload
+is shown under **Sharing** in **SHOW CONFIGURATION**, and in the service log
+(`journalctl -u drone-watch`).
+
+If you lose your key, ask the server's owner to reset it. The server side is
+in `server/`; see `server/README.md` for how to host one.
 
 ## 8. Troubleshooting
 

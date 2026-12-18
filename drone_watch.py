@@ -3,7 +3,7 @@
 # Copyright (c) 2026 Kianna Angelo and Jesper Angelo <kj@angelo.net>
 # Idea by Kianna Angelo
 # https://github.com/dkguru/DroneWatch
-# Version 1.1.0, last updated 2026-11-27
+# Version 1.2.0, last updated 2026-12-18
 """
 drone_watch.py - Remote ID drone monitor for Raspberry Pi.
 
@@ -28,11 +28,12 @@ Usage:
   sudo python3 drone_watch.py                        # uses /etc/drone_watch.conf
   sudo python3 drone_watch.py --wifi wlan1           # add Wi-Fi reception
   sudo python3 drone_watch.py --test-email           # check the email settings
+  sudo python3 drone_watch.py --test-share           # check the shared-map API key
   python3 drone_watch.py --report                    # show history
 """
 
-__version__ = "1.1.0"
-__updated__ = "2026-11-27"
+__version__ = "1.2.0"
+__updated__ = "2026-12-18"
 
 import argparse
 import asyncio
@@ -44,7 +45,7 @@ import subprocess
 import sys
 import threading
 import time
-from datetime import datetime
+from datetime import datetime, timezone
 
 import configparser
 import html
@@ -52,6 +53,8 @@ import re
 import json
 import smtplib
 import ssl
+import urllib.error
+import urllib.request
 from email.message import EmailMessage
 
 IS_WINDOWS = sys.platform == "win32"
@@ -223,6 +226,8 @@ def load_config(path):
         "email": {"smtp_host": "", "smtp_port": "587", "security": "starttls",
                   "username": "", "password": "", "from": "", "to": "", "dashboard_url": "",
                   "map_tiles": "yes"},
+        "share": {"enabled": "no", "server": "", "api_key": "", "interval_minutes": "5",
+                  "upload_history": "no"},
     })
     if path and os.path.exists(path):
         cfg.read(path)
@@ -396,7 +401,140 @@ def public_config(cfg, path, home, radius, wifi, ble):
                   "password": "set (hidden)" if e.get("password") else "not set",
                   "from": e.get("from"), "to": e.get("to"),
                   "dashboard_url": e.get("dashboard_url")},
+        "share": {"enabled": cfg["share"].getboolean("enabled"), "server": cfg["share"].get("server"),
+                  "api_key": "set (hidden)" if cfg["share"].get("api_key") else "not set",
+                  "interval_minutes": cfg["share"].getfloat("interval_minutes"),
+                  "upload_history": cfg["share"].getboolean("upload_history"),
+                  "status": "off", "last_upload": None, "points_uploaded": 0},
     }
+
+
+# --------------------------------------------------------------------------
+# Optional: share drone flight paths with the central Drone Watch server
+# --------------------------------------------------------------------------
+SHARE_BATCH = 1000          # points per upload (the server accepts up to 2000)
+
+
+def share_points(rows):
+    """Turn sightings rows into the upload format. Only the drone's own flight
+    data leaves this machine: no operator / takeoff location, operator ID,
+    self ID text, home distance, MAC address or signal strength."""
+    points = []
+    for ts, uas_id, id_type, maker, ua_type, lat, lon, alt, height, speed, heading in rows:
+        if not DRONE_KEY.fullmatch(uas_id or ""):
+            continue
+        try:
+            t = datetime.fromisoformat(ts).astimezone(timezone.utc)   # logged in local time
+        except ValueError:
+            continue
+        p = {"t": t.strftime("%Y-%m-%dT%H:%M:%SZ"), "id": uas_id, "id_type": id_type, "maker": maker,
+             "ua_type": ua_type, "lat": lat, "lon": lon, "alt": alt, "h": height, "spd": speed,
+             "hdg": heading}
+        points.append({k: v for k, v in p.items() if v is not None})
+    return points
+
+
+def share_post(s, points):
+    """POST points to the server; returns its JSON reply or raises RuntimeError."""
+    url = s.get("server", "").strip().rstrip("/")
+    if not url.startswith(("https://", "http://")):
+        raise RuntimeError("[share] server is not set to an http(s):// address")
+    if not url.endswith(".php"):
+        url += "/upload.php"
+    key = s.get("api_key", "").strip()
+    body = json.dumps({"client": f"drone_watch/{__version__}", "points": points}).encode()
+    req = urllib.request.Request(url, data=body, method="POST", headers={
+        "Content-Type": "application/json", "Authorization": f"Bearer {key}", "X-Api-Key": key,
+        "User-Agent": f"DroneWatch/{__version__}"})
+    try:
+        with urllib.request.urlopen(req, timeout=30) as r:
+            return json.load(r)
+    except urllib.error.HTTPError as exc:
+        try:
+            msg = json.load(exc).get("error") or exc.reason
+        except ValueError:
+            msg = exc.reason
+        raise RuntimeError(f"server said {exc.code}: {msg}") from None
+    except (urllib.error.URLError, OSError, ValueError) as exc:
+        raise RuntimeError(f"could not reach {url}: {getattr(exc, 'reason', exc)}") from None
+
+
+class Uploader:
+    """
+    Every few minutes, sends sightings that are new since the last upload to
+    the shared server. Remembers how far it got (share_state table), so
+    nothing is lost or sent twice across restarts or network outages.
+    """
+
+    def __init__(self, cfg, db_path, state):
+        self.s = cfg["share"]
+        self.enabled = self.s.getboolean("enabled")
+        self.interval = max(1.0, self.s.getfloat("interval_minutes")) * 60
+        self.db_path = db_path
+        self.state = state          # the "share" dict shown on the dashboard
+
+    def start(self):
+        if not self.enabled:
+            return
+        if not self.s.get("api_key", "").strip() or not self.s.get("server", "").strip():
+            self.state["status"] = "not uploading: set server and api_key in [share]"
+            print("[share] enabled but server or api_key is missing in [share]; not uploading",
+                  file=sys.stderr, flush=True)
+            return
+        threading.Thread(target=self._run, daemon=True).start()
+
+    def _run(self):
+        db = sqlite3.connect(self.db_path, timeout=30)
+        db.execute("CREATE TABLE IF NOT EXISTS share_state (name TEXT PRIMARY KEY, value TEXT)")
+        db.commit()
+        row = db.execute("SELECT value FROM share_state WHERE name = 'last_rowid'").fetchone()
+        if row:
+            last = int(row[0])
+        else:   # first time: start from now, unless the whole history should go up too
+            last = 0 if self.s.getboolean("upload_history") else \
+                db.execute("SELECT COALESCE(MAX(rowid), 0) FROM sightings").fetchone()[0]
+            self._save(db, last)
+        self.state["status"] = "waiting for the first upload"
+        wait = 10
+        while True:
+            time.sleep(wait)
+            try:
+                last = self._upload_pending(db, last)
+                wait = self.interval
+            except RuntimeError as exc:
+                self.state["status"] = f"error: {exc}"
+                print(f"[share] upload failed: {exc}", file=sys.stderr, flush=True)
+                wait = min(3600, max(self.interval, wait * 2))    # back off while it keeps failing
+
+    def _upload_pending(self, db, last):
+        sent = 0
+        while True:
+            rows = db.execute(
+                """SELECT rowid, ts, uas_id, id_type, manufacturer, ua_type, lat, lon,
+                          alt_geo_m, height_m, speed_ms, heading
+                   FROM sightings WHERE rowid > ? ORDER BY rowid LIMIT ?""",
+                (last, SHARE_BATCH)).fetchall()
+            if not rows:
+                break
+            points = share_points(r[1:] for r in rows if r[2] and r[6] is not None and r[7] is not None)
+            if points:
+                reply = share_post(self.s, points)
+                sent += reply.get("accepted", 0)
+            last = rows[-1][0]
+            self._save(db, last)
+        now = datetime.now().isoformat(timespec="seconds")
+        self.state["status"] = f"ok, last checked {now}"
+        if sent:
+            self.state["last_upload"] = now
+            self.state["points_uploaded"] += sent
+            print(f"[share] uploaded {sent} position(s)", flush=True)
+        return last
+
+    @staticmethod
+    def _save(db, last):
+        db.execute("INSERT INTO share_state VALUES ('last_rowid', ?) ON CONFLICT(name) "
+                   "DO UPDATE SET value = excluded.value", (str(last),))
+        db.commit()
 
 
 # --------------------------------------------------------------------------
@@ -1154,6 +1292,8 @@ def main():
     ap.add_argument("--home", help="property centre as lat,lon (overrides the config file)")
     ap.add_argument("--radius", type=float, help="home radius in metres (overrides the config file)")
     ap.add_argument("--test-email", action="store_true", help="send a test email and exit")
+    ap.add_argument("--test-share", action="store_true",
+                    help="check the [share] server and API key, then exit")
     ap.add_argument("--version", action="version", version=f"Drone Watch {__version__} ({__updated__})")
     ap.add_argument("--wifi", help="monitor-mode Wi-Fi interface, e.g. wlan1")
     ap.add_argument("--no-ble", action="store_true", help="disable Bluetooth scanning")
@@ -1176,6 +1316,17 @@ def main():
             print("Test email FAILED:", exc, file=sys.stderr)
             return 1
 
+    if a.test_share:
+        try:
+            r = share_post(cfg["share"], [])
+            print(f"Shared server accepted the key (station: {r.get('station') or 'no name'}).")
+            if not cfg["share"].getboolean("enabled"):
+                print("Note: [share] enabled = no, so the scanner will not upload until you set it to yes.")
+            return 0
+        except RuntimeError as exc:
+            print("Shared server check FAILED:", exc, file=sys.stderr)
+            return 1
+
     if a.home:
         home = tuple(float(x) for x in a.home.replace(" ", "").split(","))
     elif cfg["home"].get("lat") and cfg["home"].get("lon"):
@@ -1186,10 +1337,13 @@ def main():
     tracker = Tracker(home, radius, DB_PATH, cfg)
     tracker.public_config = public_config(cfg, a.config, home, radius, a.wifi, not a.no_ble)
     reports = ReportService(tracker, cfg)
+    uploader = Uploader(cfg, DB_PATH, tracker.public_config["share"])
     print(f"Drone Watch {__version__} ({__updated__})", flush=True)
     print(f"Home {home}, radius {radius} m, email alerts "
           f"{'ON' if tracker.alerter.enabled else 'off'} "
-          f"(new after {tracker.alerter.window / 60:g} min)", flush=True)
+          f"(new after {tracker.alerter.window / 60:g} min), sharing "
+          f"{'ON to ' + cfg['share'].get('server') if uploader.enabled else 'off'}", flush=True)
+    uploader.start()
 
     if a.wifi and IS_WINDOWS:
         print("Wi-Fi Remote ID is not supported on Windows: Windows drivers don't allow the\n"
