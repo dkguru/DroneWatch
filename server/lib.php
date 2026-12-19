@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: CC-BY-ND-4.0
 // Copyright (c) 2026 Kianna Angelo and Jesper Angelo <kj@angelo.net>
 // https://github.com/dkguru/DroneWatch
-// Version 1.2.0, last updated 2026-12-18
+// Version 1.3.0, last updated 2026-12-18
 //
 // Shared code for the Drone Watch shared server: settings, database, keys,
 // rate limits and the security checks every request goes through.
@@ -10,7 +10,7 @@
 
 declare(strict_types=1);
 
-const SERVER_VERSION = '1.2.0';
+const SERVER_VERSION = '1.3.0';
 
 if (count(get_included_files()) === 1) { http_response_code(404); exit; }
 
@@ -179,6 +179,24 @@ function db(): PDO
             PRIMARY KEY (account_id, day)
         );
         CREATE TABLE IF NOT EXISTS meta (name TEXT PRIMARY KEY, value TEXT NOT NULL);
+        -- Summary of each flight for the public map, rebuilt from points by
+        -- mapdata.php every few minutes. A flight is one drone's positions with
+        -- no gap longer than 10 minutes. Nothing here says which station saw it.
+        CREATE TABLE IF NOT EXISTS map_flights (
+            id           INTEGER PRIMARY KEY,
+            uas_id       TEXT NOT NULL,
+            start_ts     INTEGER NOT NULL,
+            end_ts       INTEGER NOT NULL,
+            n            INTEGER NOT NULL,
+            lat          REAL NOT NULL,            -- middle of the flight, for the marker
+            lon          REAL NOT NULL,
+            lat_min REAL NOT NULL, lat_max REAL NOT NULL,
+            lon_min REAL NOT NULL, lon_max REAL NOT NULL,
+            manufacturer TEXT,
+            ua_type      TEXT,
+            max_height_m REAL
+        );
+        CREATE INDEX IF NOT EXISTS map_flights_pos ON map_flights (lat, lon);
         SQL);
     @chmod($path, 0600);
     return $db;
@@ -203,7 +221,9 @@ function rate_ok(string $kind, string $who, int $limit, int $window, bool $count
     }
     $q = $db->prepare('SELECT COUNT(*) FROM hits WHERE kind = ? AND who = ? AND ts >= ?');
     $q->execute([$kind, $who, $now - $window]);
-    if ((int)$q->fetchColumn() >= $limit) return false;
+    $seen = (int)$q->fetchColumn();
+    $q->closeCursor();          // an open read would make the INSERT fail at once ("database is locked") when another request writes
+    if ($seen >= $limit) return false;
     if ($count) $db->prepare('INSERT INTO hits VALUES (?,?,?)')->execute([$kind, $who, $now]);
     return true;
 }

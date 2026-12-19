@@ -1,11 +1,12 @@
-# Drone Watch shared server: only register.php and upload.php are web pages.
+# Drone Watch shared server: only register.php, upload.php, map.php and mapdata.php
+# are web pages (plus the map's scripts in static/, see static/.htaccess).
 Options -Indexes -MultiViews
 DirectoryIndex register.php
 
 <FilesMatch ".">
     Require all denied
 </FilesMatch>
-<FilesMatch "^(register|upload)\.php$">
+<FilesMatch "^(register|upload|map|mapdata)\.php$">
     Require all granted
 </FilesMatch>
 

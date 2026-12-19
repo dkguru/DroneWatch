@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: CC-BY-ND-4.0
 // Copyright (c) 2026 Kianna Angelo and Jesper Angelo <kj@angelo.net>
 // https://github.com/dkguru/DroneWatch
-// Version 1.2.0, last updated 2026-12-18
+// Version 1.3.0, last updated 2026-12-18
 //
 // Service 2: the upload API. Drone Watch scanners POST drone positions here.
 //
@@ -72,6 +72,7 @@ if (!preg_match('/^dw_[0-9a-f]{40}$/D', $key)) {
 $q = db()->prepare('SELECT id, station, disabled FROM accounts WHERE key_hash = ?');
 $q->execute([key_hash($key)]);
 $acct = $q->fetch(PDO::FETCH_ASSOC);
+$q->closeCursor();
 if (!$acct) {
     count_hit('badkey', $ip);
     fail(401, 'unknown API key');
@@ -103,7 +104,9 @@ if ($n > $cfg['max_points_per_upload']) {
 $day = gmdate('Y-m-d');
 $q = db()->prepare('SELECT points FROM quota WHERE account_id = ? AND day = ?');
 $q->execute([$acct['id'], $day]);
-if ((int)$q->fetchColumn() + $n > $cfg['max_points_per_key_per_day']) {
+$used = (int)$q->fetchColumn();
+$q->closeCursor();
+if ($used + $n > $cfg['max_points_per_key_per_day']) {
     header('Retry-After: 3600');
     fail(429, 'daily upload limit for this station reached');
 }

@@ -1,6 +1,6 @@
 # Drone Watch shared server
 
-Version 1.2.0, last updated 2026-12-18.
+Version 1.3.0, last updated 2026-12-18.
 
 Two small services that let Drone Watch stations pool the drone flights they
 record in one place:
@@ -9,14 +9,17 @@ record in one place:
 |---|---|---|
 | Registration | `register.php` | A web page where a station owner enters an email address (and an optional station name), agrees that their uploads are shared, and gets an API key. |
 | Upload API | `upload.php` | Takes drone positions from `drone_watch.py` (`[share]` section), checks the key, and stores them. |
+| Public map | `map.php`, `mapdata.php`, `static/` | A map of every shared flight: numbered clusters that split as you zoom in, and the flight paths close up. |
 
-Both share one SQLite file, so there is no database server to run or pay for.
-There is no viewing interface yet; the data is stored so one can be added later.
+They share one SQLite file, so there is no database server to run or pay for.
 
 | File | What it is |
 |---|---|
 | `lib.php` | Shared code: settings, database schema, rate limits, key hashing. |
 | `config.example.php` | Settings template. Copy to `config.php`. |
+| `map.php` | The map page (Leaflet with OpenStreetMap tiles). |
+| `mapdata.php` | Read-only JSON for the map: clusters or flight paths for the area in view. |
+| `static/` | The map's script and style, and Leaflet 1.9.4 (served from the site itself, not a CDN). |
 | `admin.php` | Command-line admin: list stations, stats, reset or disable a key. |
 | `.htaccess` | Blocks web access to everything except the two pages, and sets safe PHP limits (Apache, LiteSpeed). |
 | `.user.ini` | The same PHP limits for hosts that run PHP as FPM/CGI. |
@@ -78,11 +81,24 @@ addresses would otherwise travel unencrypted.
 nginx ignores `.htaccess`, so block the private files yourself:
 
 ```nginx
+# in the http block (e.g. /etc/nginx/conf.d/dronewatch.conf):
+limit_req_zone $binary_remote_addr zone=dronewatch_map:10m rate=5r/s;
+
 location /dronewatch/ {
     client_max_body_size 5m;
-    location ~ ^/dronewatch/(register|upload)\.php$ {
+    location ~ ^/dronewatch/(register|upload|map)\.php$ {
         include snippets/fastcgi-php.conf;
         fastcgi_pass unix:/run/php/php8.2-fpm.sock;
+    }
+    location = /dronewatch/mapdata.php {
+        limit_req zone=dronewatch_map burst=30 nodelay;
+        limit_req_status 429;
+        include snippets/fastcgi-php.conf;
+        fastcgi_pass unix:/run/php/php8.2-fpm.sock;
+    }
+    location ~ ^/dronewatch/static/[A-Za-z0-9/_.-]+\.(js|css)$ {
+        expires 1d;
+        add_header X-Content-Type-Options nosniff;
     }
     return 404;
 }
@@ -148,6 +164,23 @@ rest is optional. Up to 2000 points per request and 4 MB per body.
 | `429` | Upload or daily limit reached, or too many wrong keys from this address (`Retry-After` header). |
 
 An empty `points` list only checks the key; `--test-share` uses that.
+
+## Map
+
+`map.php` shows every shared flight on an OpenStreetMap map. A flight is one
+drone's positions with no gap longer than 10 minutes. Zoomed out, flights
+are grouped into numbered clusters on a grid that gets finer as you zoom in;
+clicking a cluster zooms to it. From zoom level 12, once at most 60 flights
+are in view, the map draws each flight's path instead, with a popup for the
+drone's maker, type, Remote ID, time, duration and highest point.
+
+`mapdata.php?bbox=WEST,SOUTH,EAST,NORTH&z=ZOOM` is the data behind it. It is
+read-only and only ever sends flight data: never which station recorded a
+flight, and nothing about accounts. Every answer is bounded (at most 2000
+clusters, or 60 paths of at most 1500 points each), each address may make
+600 requests per 10 minutes (and nginx adds 5 per second), and the flight
+summary it works from (`map_flights`) is rebuilt from the positions at most
+every 2 minutes, by one request at a time.
 
 ## Admin
 

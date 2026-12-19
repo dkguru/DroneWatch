@@ -146,7 +146,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 </head>
 <body><main>
 <h1><?= h($cfg['site_name']) ?></h1>
-<p class="sub">Register your Drone Watch station to share the drone flights it records.</p>
+<p class="sub">Register your Drone Watch station to share the drone flights it records. <a href="map.php">See the map of shared flights</a>.</p>
 
 <?php if ($key): ?>
   <div class="ok">

@@ -1,0 +1,4 @@
+# Only the map's scripts and styles are served from here.
+<FilesMatch "\.(js|css)$">
+    Require all granted
+</FilesMatch>
