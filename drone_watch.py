@@ -29,6 +29,7 @@ Usage:
   sudo python3 drone_watch.py --wifi wlan1           # add Wi-Fi reception
   sudo python3 drone_watch.py --test-email           # check the email settings
   sudo python3 drone_watch.py --test-share           # check the shared-map API key
+  sudo python3 drone_watch.py --share-history        # re-send the whole log to the shared map
   python3 drone_watch.py --report                    # show history
 """
 
@@ -1294,6 +1295,8 @@ def main():
     ap.add_argument("--home", help="property centre as lat,lon (overrides the config file)")
     ap.add_argument("--radius", type=float, help="home radius in metres (overrides the config file)")
     ap.add_argument("--test-email", action="store_true", help="send a test email and exit")
+    ap.add_argument("--share-history", action="store_true",
+                    help="upload the whole log to the shared server after the next restart, then exit")
     ap.add_argument("--test-share", action="store_true",
                     help="check the [share] server and API key, then exit")
     ap.add_argument("--version", action="version", version=f"Drone Watch {__version__} ({__updated__})")
@@ -1317,6 +1320,16 @@ def main():
         except Exception as exc:
             print("Test email FAILED:", exc, file=sys.stderr)
             return 1
+
+    if a.share_history:
+        db = sqlite3.connect(DB_PATH, timeout=30)
+        db.execute("CREATE TABLE IF NOT EXISTS share_state (name TEXT PRIMARY KEY, value TEXT)")
+        Uploader._save(db, 0)
+        n = db.execute("SELECT COUNT(*) FROM sightings WHERE uas_id IS NOT NULL AND lat IS NOT NULL").fetchone()[0]
+        print(f"The whole log ({n} positions) will be uploaded after the scanner restarts.\n"
+              "Positions the server already has are skipped, so this is safe to repeat.\n"
+              "Restart now:  sudo systemctl restart drone-watch")
+        return 0
 
     if a.test_share:
         try:

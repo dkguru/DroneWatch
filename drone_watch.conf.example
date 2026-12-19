@@ -58,5 +58,7 @@ api_key =
 # How often to upload new positions
 interval_minutes = 5
 # no: share only what is recorded from now on.  yes: also upload everything
-# already in your log the first time sharing is switched on.
+# already in your log the first time sharing is switched on. This only counts
+# on the first start; to send your history later, run
+#   sudo python3 drone_watch.py --share-history
 upload_history = no

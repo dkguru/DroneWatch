@@ -814,7 +814,9 @@ The scanner uploads new positions every `interval_minutes` (default 5). It
 remembers how far it got, so nothing is lost or sent twice when the network
 or the server is down; it catches up when it is back. By default only what is
 recorded after you switch sharing on is uploaded; set `upload_history = yes`
-before the first start to send your whole log. The result of the last upload
+before the first start to send your whole log, or run
+`sudo python3 drone_watch.py --share-history` and restart the scanner to send
+it later (positions the server already has are skipped). The result of the last upload
 is shown under **Sharing** in **SHOW CONFIGURATION**, and in the service log
 (`journalctl -u drone-watch`).
 
