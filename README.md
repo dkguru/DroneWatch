@@ -13,6 +13,7 @@ the police or the FAA.
 | `systemd/drone-watch.service` | Service file that starts the scanner at boot. |
 | `README.md` | This document. |
 | `server/` | Optional shared server: a registration page that hands out API keys and an upload API that stores flight paths from every station. See section 7.6. |
+| `site/` | The landing page at https://dronewatch.angelo.net/ (static HTML and CSS, no scripts) and its nginx snippet. |
 | `windows/` | Start scripts and an autostart installer for running on Windows (Bluetooth only). See section 10. |
 | `.gitattributes` | Keeps Windows line endings in the `windows/` scripts. |
 | `LICENSE` | CC BY-ND 4.0 license. |

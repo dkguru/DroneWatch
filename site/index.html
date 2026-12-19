@@ -1,0 +1,247 @@
+<!DOCTYPE html>
+<!--
+  SPDX-License-Identifier: CC-BY-ND-4.0
+  Copyright (c) 2026 Kianna Angelo and Jesper Angelo <kj@angelo.net>
+  Idea by Kianna Angelo
+  https://github.com/dkguru/DroneWatch
+  Version 1.3.0, last updated 2026-12-18
+  Landing page for https://dronewatch.angelo.net/ (static: no scripts, no trackers)
+-->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Drone Watch: know when drones fly over your home</title>
+<meta name="description" content="Drone Watch turns a Raspberry Pi into a Remote ID receiver. It hears the ID every drone broadcasts, shows it on a live map, logs every visit as evidence and emails you when one comes close. Free and open.">
+<meta name="color-scheme" content="dark">
+<meta name="theme-color" content="#0d1417">
+<meta property="og:title" content="Drone Watch">
+<meta property="og:description" content="A Raspberry Pi that hears drone Remote ID, maps every drone in range and keeps an evidence log.">
+<meta property="og:url" content="https://dronewatch.angelo.net/">
+<meta property="og:type" content="website">
+<link rel="canonical" href="https://dronewatch.angelo.net/">
+<link rel="icon" href="/site/favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="/site/site.css?v=1.3.0">
+</head>
+<body>
+
+<header class="top">
+  <a class="brand" href="/">
+    <svg class="brand-mark" viewBox="0 0 32 32" aria-hidden="true"><circle cx="16" cy="16" r="13" fill="none" stroke="currentColor" stroke-width="2"/><circle cx="16" cy="16" r="7" fill="none" stroke="currentColor" stroke-width="2" opacity=".5"/><circle cx="16" cy="16" r="2.5" fill="currentColor"/></svg>
+    Drone Watch
+  </a>
+  <nav aria-label="Main">
+    <a href="#features">Features</a>
+    <a href="#privacy">Privacy</a>
+    <a href="#start">Get started</a>
+    <a href="/dronewatch/map.php">Live map</a>
+    <a class="nav-gh" href="https://github.com/dkguru/DroneWatch">GitHub</a>
+  </nav>
+</header>
+
+<main>
+
+<section class="hero">
+  <div class="hero-text">
+    <p class="eyebrow">Open source · Raspberry Pi · FAA Remote ID</p>
+    <h1>Know when drones fly <span class="accent">over your home.</span></h1>
+    <p class="lead">Most drones flying in the US have to broadcast their ID, position and
+      height. Drone Watch turns a Raspberry Pi into a receiver that hears those
+      broadcasts, shows every drone in range on a live map, keeps a timestamped
+      log you can hand to the police or the FAA, and emails you when one comes close.</p>
+    <div class="cta">
+      <a class="btn btn-primary" href="https://github.com/dkguru/DroneWatch">Get it on GitHub</a>
+      <a class="btn" href="/dronewatch/map.php">See the live map</a>
+    </div>
+    <p class="meta">Version 1.3.0 · Free · CC BY-ND 4.0 · No cloud account needed</p>
+  </div>
+
+  <div class="radar" aria-hidden="true">
+    <svg viewBox="0 0 400 400">
+      <defs>
+        <radialGradient id="glow" cx="50%" cy="50%" r="50%">
+          <stop offset="0%" stop-color="#3fb68b" stop-opacity=".18"/>
+          <stop offset="100%" stop-color="#3fb68b" stop-opacity="0"/>
+        </radialGradient>
+        <linearGradient id="beam" x1="0" y1="0" x2="1" y2="0">
+          <stop offset="0%" stop-color="#3fb68b" stop-opacity="0"/>
+          <stop offset="100%" stop-color="#3fb68b" stop-opacity=".55"/>
+        </linearGradient>
+      </defs>
+      <circle cx="200" cy="200" r="190" fill="url(#glow)"/>
+      <g class="rings" fill="none" stroke="#3fb68b">
+        <circle cx="200" cy="200" r="190" stroke-opacity=".35"/>
+        <circle cx="200" cy="200" r="140" stroke-opacity=".22"/>
+        <circle cx="200" cy="200" r="90" stroke-opacity=".22"/>
+        <circle cx="200" cy="200" r="40" stroke-opacity=".22"/>
+        <path d="M200 10V390M10 200H390" stroke-opacity=".14"/>
+      </g>
+      <circle class="radius" cx="200" cy="200" r="90" fill="none" stroke="#f2b84b" stroke-width="1.5" stroke-dasharray="4 6"/>
+      <g class="sweep">
+        <path d="M200 200 L390 200 A190 190 0 0 0 364.5 105 Z" fill="url(#beam)"/>
+        <line x1="200" y1="200" x2="390" y2="200" stroke="#7ff0c2" stroke-width="2"/>
+      </g>
+      <path class="trail" d="M70 300 C 120 270, 150 240, 185 245 S 250 230, 262 168" fill="none" stroke="#f2b84b" stroke-width="2" stroke-linecap="round" stroke-dasharray="2 7"/>
+      <g class="blip blip-1"><circle cx="262" cy="168" r="6" fill="#f2b84b"/><circle class="ping" cx="262" cy="168" r="6" fill="none" stroke="#f2b84b"/></g>
+      <g class="blip blip-2"><circle cx="318" cy="88" r="5" fill="#3fb68b"/><circle class="ping" cx="318" cy="88" r="5" fill="none" stroke="#3fb68b"/></g>
+      <g class="blip blip-3"><circle cx="96" cy="118" r="5" fill="#3fb68b"/><circle class="ping" cx="96" cy="118" r="5" fill="none" stroke="#3fb68b"/></g>
+      <g class="home"><path d="M200 191 l9 8 v10 h-18 v-10 z" fill="#e4ecea"/></g>
+    </svg>
+    <div class="radar-card">
+      <span class="dot"></span>
+      <div>
+        <strong>DJI Mini 4 Pro</strong>
+        <small>1581F6Z… · 84 m high · 61 m from home</small>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section class="strip" aria-label="Highlights">
+  <div><strong>BLE + Wi-Fi</strong><span>Both Remote ID transports</span></div>
+  <div><strong>2 s</strong><span>Live map refresh</span></div>
+  <div><strong>1 Pi</strong><span>Plus an SD card and power</span></div>
+  <div><strong>0</strong><span>Trackers, ads or accounts</span></div>
+</section>
+
+<section id="features" class="section">
+  <h2>Everything you need to document a drone</h2>
+  <p class="section-lead">Built for one job: to see, record and report drones over your property, accurately and calmly.</p>
+  <div class="grid">
+    <article class="card">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 12a10 10 0 0 1 20 0M6 12a6 6 0 0 1 12 0M10 12a2 2 0 0 1 4 0"/><path d="M12 12v9"/></svg>
+      <h3>Hears Remote ID</h3>
+      <p>Decodes the ASTM F3411 broadcasts drones send over Bluetooth and, with a cheap USB adapter, Wi-Fi: serial number, maker, position, height, speed and where the pilot took off.</p>
+    </article>
+    <article class="card">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6l6-3 6 3 6-3v15l-6 3-6-3-6 3z"/><path d="M9 3v15M15 6v15"/></svg>
+      <h3>Live dashboard</h3>
+      <p>A web page on your own network with a live map, flight trails, a contact list and history. Drones inside your property radius light up.</p>
+    </article>
+    <article class="card">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 2h9l5 5v15H6z"/><path d="M14 2v6h6M9 13h8M9 17h8"/></svg>
+      <h3>An evidence log</h3>
+      <p>Every sighting is stored with a timestamp. Repeat visits by the same drone show up with dates, times, heights and distances. Export to CSV for the police or the FAA.</p>
+    </article>
+    <article class="card">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 5h18v14H3z"/><path d="M3 6l9 7 9-7"/></svg>
+      <h3>Email alerts</h3>
+      <p>Get an email the moment a drone crosses into your radius, and a sighting report afterwards with the flight path on a map and a GPX file attached.</p>
+    </article>
+    <article class="card">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 4h16v12H4z"/><path d="M8 20h8M12 16v4"/></svg>
+      <h3>Pi or Windows</h3>
+      <p>Runs unattended on a Raspberry Pi and starts at boot. It also runs on a Windows 10 or 11 PC with Bluetooth, for a quick try.</p>
+    </article>
+    <article class="card">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="6" cy="12" r="3"/><circle cx="18" cy="6" r="3"/><circle cx="18" cy="18" r="3"/><path d="M8.6 10.6l6.8-3.2M8.6 13.4l6.8 3.2"/></svg>
+      <h3>Share flight paths</h3>
+      <p>Optionally add your station to the shared network, so drones recorded by everyone appear on one <a href="/dronewatch/map.php">public map</a>.</p>
+    </article>
+  </div>
+</section>
+
+<section class="section how">
+  <h2>How it works</h2>
+  <ol class="steps">
+    <li>
+      <span class="num">1</span>
+      <h3>The drone broadcasts</h3>
+      <p>Since 2023 the FAA has required most drones to send Remote ID: a short radio message, several times a second, that anyone nearby can receive.</p>
+    </li>
+    <li>
+      <span class="num">2</span>
+      <h3>Your Pi listens</h3>
+      <p><code>drone_watch.py</code> picks up the messages, merges them per drone, works out the distance to your home and writes everything to a local SQLite log.</p>
+    </li>
+    <li>
+      <span class="num">3</span>
+      <h3>You see, keep and report</h3>
+      <p>Watch it live on the dashboard, get the email, and when you need to, hand the record to the people who can look up the owner.</p>
+    </li>
+  </ol>
+</section>
+
+<section id="privacy" class="section split">
+  <div>
+    <h2>Opt-in sharing. Flight data only.</h2>
+    <p>Sharing is off until you switch it on. When it is on, your station uploads the drone's flight: its Remote ID serial, maker and type, and for every position the time, place, height, speed and heading.</p>
+    <p>That is all. Everything else stays on your Pi, and the server refuses it even if a client sends it.</p>
+    <div class="cta">
+      <a class="btn btn-primary" href="/dronewatch/register.php">Register a station</a>
+      <a class="btn" href="/dronewatch/map.php">Open the map</a>
+    </div>
+  </div>
+  <ul class="never">
+    <li class="head">Never shared</li>
+    <li>The pilot or takeoff location</li>
+    <li>The operator ID and the drone's free-text message</li>
+    <li>Your home location and radius</li>
+    <li>MAC addresses and signal strength</li>
+    <li>Your email address</li>
+  </ul>
+</section>
+
+<section class="section split ethics">
+  <div>
+    <h2>What it deliberately does not do</h2>
+    <p>Drone Watch only listens. It does not jam, spoof, take over or bring down a drone: drones are aircraft under federal law, and interfering with them is a crime. It does not record video or audio, and it cannot tell you the owner's name. The broadcast does not carry it; police and the FAA can look it up from the serial number you record.</p>
+  </div>
+  <div class="quote">
+    <p>Know when it happens. Know who to point to. Hand it over properly.</p>
+    <small>The three goals behind Drone Watch</small>
+  </div>
+</section>
+
+<section id="start" class="section">
+  <h2>Get started in an afternoon</h2>
+  <div class="split start">
+    <div>
+      <h3>You need</h3>
+      <ul class="checks">
+        <li>A Raspberry Pi 4 or 5 (a 3B+ works)</li>
+        <li>A good 32 GB microSD card and the official power supply</li>
+        <li>Optional: a USB Wi-Fi adapter with monitor mode, for Wi-Fi Remote ID</li>
+        <li>Optional: a spot high up, near a window, for the best range</li>
+      </ul>
+      <p class="muted">Typical range is a few hundred meters over Bluetooth and more over Wi-Fi.</p>
+    </div>
+    <div>
+      <h3>Then run</h3>
+<pre><code><span class="c"># on the Pi (Raspberry Pi OS Bookworm)</span>
+sudo apt install -y git python3-pip bluez iw sqlite3 apache2 php libapache2-mod-php php-sqlite3
+sudo pip3 install bleak scapy --break-system-packages
+git clone https://github.com/dkguru/DroneWatch.git
+cd DroneWatch
+sudo mkdir -p /opt/drone_watch /var/lib/drone_watch
+sudo cp drone_watch.py /opt/drone_watch/
+sudo cp dashboard/index.php /var/www/html/index.php
+sudo cp drone_watch.conf.example /etc/drone_watch.conf
+sudo nano /etc/drone_watch.conf   <span class="c"># your home and radius</span>
+sudo cp systemd/drone-watch.service /etc/systemd/system/
+sudo systemctl enable --now drone-watch</code></pre>
+      <p class="muted">The <a href="https://github.com/dkguru/DroneWatch#6-software-installation">full guide</a> walks through every step, Gmail alerts and the Wi-Fi adapter included.</p>
+    </div>
+  </div>
+</section>
+
+<section class="final">
+  <h2>Put a Pi in the window. Know what flies over.</h2>
+  <div class="cta">
+    <a class="btn btn-primary" href="https://github.com/dkguru/DroneWatch">Download Drone Watch</a>
+    <a class="btn" href="/dronewatch/register.php">Join the shared map</a>
+  </div>
+</section>
+
+</main>
+
+<footer class="foot">
+  <p>© 2026 Kianna Angelo and Jesper Angelo · Idea by Kianna Angelo</p>
+  <p>Licensed <a href="https://creativecommons.org/licenses/by-nd/4.0/">CC BY-ND 4.0</a> ·
+    <a href="https://github.com/dkguru/DroneWatch">Source on GitHub</a> ·
+    <a href="https://dkguru.wordpress.com/copyright/">Copyright notice</a></p>
+  <p class="muted">For documentation only. Not legal advice. This site uses no cookies, scripts or trackers.</p>
+</footer>
+
+</body>
+</html>
