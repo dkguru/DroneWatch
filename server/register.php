@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: CC-BY-ND-4.0
 // Copyright (c) 2026 Kianna Angelo and Jesper Angelo <kj@angelo.net>
 // https://github.com/dkguru/DroneWatch
-// Version 1.2.0, last updated 2026-12-18
+// Version 1.3.0, last updated 2026-12-18
 //
 // Service 1: register a Drone Watch station and get an API key.
 // GET shows the form, POST creates the account. The key is shown once (or

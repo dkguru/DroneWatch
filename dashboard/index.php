@@ -3,7 +3,7 @@
 // Copyright (c) 2026 Kianna Angelo and Jesper Angelo <kj@angelo.net>
 // Idea by Kianna Angelo
 // https://github.com/dkguru/DroneWatch
-// Version 1.2.0, last updated 2026-12-18
+// Version 1.3.0, last updated 2026-12-18
 /*
  * Drone Watch dashboard - live web view of drone_watch.py
  *
@@ -18,7 +18,7 @@
  *   index.php?api=csv      -> CSV export of every sighting (evidence file)
  */
 
-const DASHBOARD_VERSION = '1.2.0';
+const DASHBOARD_VERSION = '1.3.0';
 const DASHBOARD_UPDATED = '2026-12-18';
 
 const ON_WINDOWS = PHP_OS_FAMILY === 'Windows';

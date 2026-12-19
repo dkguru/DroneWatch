@@ -3,7 +3,7 @@
 # Copyright (c) 2026 Kianna Angelo and Jesper Angelo <kj@angelo.net>
 # Idea by Kianna Angelo
 # https://github.com/dkguru/DroneWatch
-# Version 1.2.0, last updated 2026-12-18
+# Version 1.3.0, last updated 2026-12-18
 """
 drone_watch.py - Remote ID drone monitor for Raspberry Pi.
 
@@ -33,7 +33,7 @@ Usage:
   python3 drone_watch.py --report                    # show history
 """
 
-__version__ = "1.2.0"
+__version__ = "1.3.0"
 __updated__ = "2026-12-18"
 
 import argparse

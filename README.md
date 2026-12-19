@@ -18,10 +18,15 @@ the police or the FAA.
 | `LICENSE` | CC BY-ND 4.0 license. |
 
 Repository: https://github.com/dkguru/DroneWatch
-Version: **1.2.0**, last updated 2026-12-18.
+Version: **1.3.0**, last updated 2026-12-18.
 Authors: Kianna Angelo and Jesper Angelo, kj@angelo.net. Idea by Kianna Angelo.
 Copyright notice: https://dkguru.wordpress.com/copyright/
 License: [CC BY-ND 4.0](https://creativecommons.org/licenses/by-nd/4.0/). See section 11.
+
+**New in 1.3.0:** `--share-history` uploads your whole log to the shared
+server in one go, the shared server has a public map of every shared flight
+(<https://dronewatch.angelo.net/dronewatch/map.php>), and the server no longer
+stalls when several stations upload at the same time.
 
 ---
 
@@ -819,6 +824,10 @@ before the first start to send your whole log, or run
 it later (positions the server already has are skipped). The result of the last upload
 is shown under **Sharing** in **SHOW CONFIGURATION**, and in the service log
 (`journalctl -u drone-watch`).
+
+Everything shared appears on the public map at
+<https://dronewatch.angelo.net/dronewatch/map.php>, grouped into clusters
+that split into single flights as you zoom in.
 
 If you lose your key, ask the server's owner to reset it. The server side is
 in `server/`; see `server/README.md` for how to host one.

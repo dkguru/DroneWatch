@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: CC-BY-ND-4.0
 // Copyright (c) 2026 Kianna Angelo and Jesper Angelo <kj@angelo.net>
 // https://github.com/dkguru/DroneWatch
-// Version 1.2.0, last updated 2026-12-18
+// Version 1.3.0, last updated 2026-12-18
 //
 // Command-line admin for the shared server (blocked from the web).
 //   php admin.php list                 stations, uploads, last upload

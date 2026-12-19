@@ -9,7 +9,7 @@
 //   POST upload.php
 //   Authorization: Bearer dw_...        (or X-Api-Key: dw_...)
 //   Content-Type: application/json
-//   {"client": "drone_watch/1.2.0",
+//   {"client": "drone_watch/1.3.0",
 //    "points": [{"t": "2026-12-18T04:31:07Z", "id": "1581F5FKD229400B1N6A",
 //                "id_type": "Serial number", "maker": "DJI", "ua_type": "Multirotor",
 //                "lat": 45.41012, "lon": -122.70031, "alt": 142.5, "h": 61.0,
