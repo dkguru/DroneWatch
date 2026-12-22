@@ -20,13 +20,13 @@ the police or the FAA.
 
 Repository: https://github.com/dkguru/DroneWatch
 Documentation on the web: https://dronewatch.angelo.net/docs/
-Discord: https://discord.gg/tyhP7tRMa
+Discord: https://discord.gg/9aCRePjVne
 Version: **1.3.1**, last updated 2026-12-22.
 Authors: Kianna Angelo and Jesper Angelo, kj@angelo.net. Idea by Kianna Angelo.
 Copyright notice: https://dkguru.wordpress.com/copyright/
 License: [CC BY-ND 4.0](https://creativecommons.org/licenses/by-nd/4.0/). See section 11.
 
-**Want to help test?** Join the [Drone Watch Discord server](https://discord.gg/tyhP7tRMa).
+**Want to help test?** Join the [Drone Watch Discord server](https://discord.gg/9aCRePjVne).
 Beta testers are welcome, and it is also the place for questions, ideas and
 bug reports.
 

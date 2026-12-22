@@ -66,7 +66,7 @@ PAGE = """<!DOCTYPE html>
     <a href="/#start">Get started</a>
     <a class="nav-docs" href="/docs/" aria-current="true">Documentation</a>
     <a href="/dronewatch/map.php">Live map</a>
-    <a href="https://discord.gg/tyhP7tRMa">Discord</a>
+    <a href="https://discord.gg/9aCRePjVne">Discord</a>
     <a class="nav-support" href="/#support">Support</a>
     <a class="nav-gh" href="https://github.com/dkguru/DroneWatch">GitHub</a>
   </nav>
@@ -86,7 +86,7 @@ PAGE = """<!DOCTYPE html>
 </aside>
 <main class="docs-body">
 {body}
-<p class="docs-source muted">This page is made from <a href="{blob}">{src}</a> in the source code. Questions? <a href="https://discord.gg/tyhP7tRMa">Ask on Discord</a>.</p>
+<p class="docs-source muted">This page is made from <a href="{blob}">{src}</a> in the source code. Questions? <a href="https://discord.gg/9aCRePjVne">Ask on Discord</a>.</p>
 </main>
 </div>
 
