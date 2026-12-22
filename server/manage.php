@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: CC-BY-ND-4.0
 // Copyright (c) 2026 Kianna Angelo and Jesper Angelo <kj@angelo.net>
 // https://github.com/dkguru/DroneWatch
-// Version 1.3.0, last updated 2026-12-18
+// Version 1.3.1, last updated 2026-12-22
 //
 // Web admin for the shared server, reachable only over Tailscale.
 // `tailscale serve` passes requests to a web server that listens on 127.0.0.1

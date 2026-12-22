@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: CC-BY-ND-4.0
 // Copyright (c) 2026 Kianna Angelo and Jesper Angelo <kj@angelo.net>
 // https://github.com/dkguru/DroneWatch
-// Version 1.3.0, last updated 2026-12-18
+// Version 1.3.1, last updated 2026-12-22
 //
 // Shared code for the Drone Watch shared server: settings, database, keys,
 // rate limits and the security checks every request goes through.
@@ -10,7 +10,7 @@
 
 declare(strict_types=1);
 
-const SERVER_VERSION = '1.3.0';
+const SERVER_VERSION = '1.3.1';
 
 if (count(get_included_files()) === 1) { http_response_code(404); exit; }
 

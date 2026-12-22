@@ -13,16 +13,26 @@ the police or the FAA.
 | `systemd/drone-watch.service` | Service file that starts the scanner at boot. |
 | `README.md` | This document. |
 | `server/` | Optional shared server: a registration page that hands out API keys and an upload API that stores flight paths from every station. See section 7.6. |
-| `site/` | The landing page at https://dronewatch.angelo.net/ (static HTML and CSS, no scripts) and its nginx snippet. |
+| `site/` | The website at https://dronewatch.angelo.net/ (static HTML and CSS, no scripts), its nginx snippet, and `build_docs.py`, which makes the documentation pages from the README files. |
 | `windows/` | Start scripts and an autostart installer for running on Windows (Bluetooth only). See section 10. |
 | `.gitattributes` | Keeps Windows line endings in the `windows/` scripts. |
 | `LICENSE` | CC BY-ND 4.0 license. |
 
 Repository: https://github.com/dkguru/DroneWatch
-Version: **1.3.0**, last updated 2026-12-18.
+Documentation on the web: https://dronewatch.angelo.net/docs/
+Discord: https://discord.gg/tyhP7tRMa
+Version: **1.3.1**, last updated 2026-12-22.
 Authors: Kianna Angelo and Jesper Angelo, kj@angelo.net. Idea by Kianna Angelo.
 Copyright notice: https://dkguru.wordpress.com/copyright/
 License: [CC BY-ND 4.0](https://creativecommons.org/licenses/by-nd/4.0/). See section 11.
+
+**Want to help test?** Join the [Drone Watch Discord server](https://discord.gg/tyhP7tRMa).
+Beta testers are welcome, and it is also the place for questions, ideas and
+bug reports.
+
+**New in 1.3.1:** this documentation can be read on the website, at
+<https://dronewatch.angelo.net/docs/>, and Drone Watch has a Discord server.
+The scanner, dashboard and shared server work as in 1.3.0.
 
 **New in 1.3.0:** `--share-history` uploads your whole log to the shared
 server in one go, the shared server has a public map of every shared flight
@@ -602,6 +612,13 @@ together:
 - `__version__` and `__updated__` near the top of `drone_watch.py`
 - `DASHBOARD_VERSION` and `DASHBOARD_UPDATED` in `index.php`
 - the "Version" lines in the other files' headers
+
+If a README changed, rebuild the website's documentation pages too:
+
+```bash
+python3 -m pip install markdown-it-py linkify-it-py
+python3 site/build_docs.py
+```
 
 Then commit, tag and push:
 

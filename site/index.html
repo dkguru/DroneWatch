@@ -4,7 +4,7 @@
   Copyright (c) 2026 Kianna Angelo and Jesper Angelo <kj@angelo.net>
   Idea by Kianna Angelo
   https://github.com/dkguru/DroneWatch
-  Version 1.3.0, last updated 2026-12-18
+  Version 1.3.1, last updated 2026-12-22
   Landing page for https://dronewatch.angelo.net/ (static: no scripts, no trackers)
 -->
 <html lang="en">
@@ -21,7 +21,7 @@
 <meta property="og:type" content="website">
 <link rel="canonical" href="https://dronewatch.angelo.net/">
 <link rel="icon" href="/site/favicon.svg" type="image/svg+xml">
-<link rel="stylesheet" href="/site/site.css?v=1.3.0-4">
+<link rel="stylesheet" href="/site/site.css?v=1.3.1-1">
 </head>
 <body>
 
@@ -34,7 +34,9 @@
     <a href="#features">Features</a>
     <a href="#privacy">Privacy</a>
     <a href="#start">Get started</a>
+    <a class="nav-docs" href="/docs/">Documentation</a>
     <a href="/dronewatch/map.php">Live map</a>
+    <a href="#beta">Discord</a>
     <a class="nav-support" href="#support">Support</a>
     <a class="nav-gh" href="https://github.com/dkguru/DroneWatch">GitHub</a>
   </nav>
@@ -56,7 +58,8 @@
       <a class="btn btn-primary" href="https://github.com/dkguru/DroneWatch">Get it on GitHub</a>
       <a class="btn" href="/dronewatch/map.php">See the live map</a>
     </div>
-    <p class="meta">Version 1.3.0 · Free · CC BY-ND 4.0 · No cloud account needed</p>
+    <p class="meta">Version 1.3.1 · Free · CC BY-ND 4.0 · No cloud account needed<br>
+      <a href="#beta">Android app almost done, iPhone app coming soon</a></p>
   </div>
 
   <div class="radar" aria-hidden="true">
@@ -144,6 +147,23 @@
   </div>
 </section>
 
+<section id="beta" class="section split beta">
+  <div>
+    <p class="eyebrow">Phone app and beta testing</p>
+    <h2>Drone Watch is coming to your phone</h2>
+    <p>The app will show your own station's live map, alert you when a new drone enters your home area, and let you browse the shared map of drones recorded by everyone.</p>
+    <p>Want to try things early? Join our Discord server. Beta testers are welcome, whether you have a Pi running already or are just curious, and it is the place to ask questions and suggest ideas.</p>
+    <div class="cta">
+      <a class="btn btn-primary" href="https://discord.gg/tyhP7tRMa">Join the Discord server</a>
+    </div>
+  </div>
+  <ul class="apps">
+    <li class="head">Where the apps are</li>
+    <li><strong>Android</strong><span class="state">Almost done</span></li>
+    <li><strong>iPhone (iOS)</strong><span class="state state-later">Coming soon</span></li>
+  </ul>
+</section>
+
 <section class="section how">
   <h2>How it works</h2>
   <ol class="steps">
@@ -223,7 +243,7 @@ sudo cp drone_watch.conf.example /etc/drone_watch.conf
 sudo nano /etc/drone_watch.conf   <span class="c"># your home and radius</span>
 sudo cp systemd/drone-watch.service /etc/systemd/system/
 sudo systemctl enable --now drone-watch</code></pre>
-      <p class="muted">The <a href="https://github.com/dkguru/DroneWatch#6-software-installation">full guide</a> walks through every step, Gmail alerts and the Wi-Fi adapter included.</p>
+      <p class="muted">The <a href="/docs/#6-software-installation">full guide</a> walks through every step, Gmail alerts and the Wi-Fi adapter included.</p>
     </div>
   </div>
 </section>
@@ -265,6 +285,8 @@ sudo systemctl enable --now drone-watch</code></pre>
 <footer class="foot">
   <p>© 2026 Kianna Angelo and Jesper Angelo · Idea by Kianna Angelo</p>
   <p>Licensed <a href="https://creativecommons.org/licenses/by-nd/4.0/">CC BY-ND 4.0</a> ·
+    <a href="/docs/">Documentation</a> ·
+    <a href="https://discord.gg/tyhP7tRMa">Discord</a> ·
     <a href="https://github.com/dkguru/DroneWatch">Source on GitHub</a> ·
     <a href="https://dkguru.wordpress.com/copyright/">Copyright notice</a></p>
   <p class="muted">For documentation only. Not legal advice. This site uses no cookies, scripts or trackers.</p>
