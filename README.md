@@ -532,7 +532,7 @@ journalctl -u drone-watch -f          # follow its log
 ### 6.7 Optional: password-protect the dashboard
 
 The dashboard shows pilot locations, so keep it off the public internet. To
-add a password on your home network:
+open it when you are away from home, use Tailscale (section 6.9). To add a password on your home network:
 
 ```bash
 sudo apt install -y apache2-utils
@@ -628,11 +628,82 @@ git tag vX.Y.Z
 git push --follow-tags
 ```
 
+### 6.9 Optional: reach your Pi from anywhere with Tailscale
+
+The dashboard normally works only on your home network. Never forward a port
+on your router to it: that would show your home location, the drone log and
+pilot locations to the whole internet.
+
+[Tailscale](https://tailscale.com) is a safer way. It makes a private,
+encrypted network between your own devices, so your phone or laptop can open
+the dashboard from anywhere while nobody else can. Nothing on the router has
+to change. The Personal plan is free (up to 6 users, checked December 2026).
+
+**1. Install it on the Pi** and sign in:
+
+```bash
+curl -fsSL https://tailscale.com/install.sh | sh
+sudo tailscale up
+```
+
+`tailscale up` prints a web address. Open it on any device and sign in, or
+create an account. The Pi then joins your private network, which Tailscale
+calls a *tailnet*. It reconnects by itself after a restart.
+
+**2. Install it on your phone or laptop** from https://tailscale.com/download
+and sign in with the **same account**. Leave Tailscale switched on when you
+are away from home.
+
+**3. Find the Pi's name and address.** On the Pi:
+
+```bash
+tailscale status     # every device, with its address and name
+tailscale ip -4      # the Pi's own address, which starts with 100.
+```
+
+**4. Open the dashboard** at `http://<pi-name>/`, for example
+`http://raspberrypi/`, or at `http://<100.x.y.z>/` with the address from step
+3. To check that it really works from outside, switch off Wi-Fi on the phone
+and use mobile data. The address starts with `http://`, but Tailscale encrypts
+everything between your devices.
+
+**5. Stop the Pi from being signed out.** By default a device has to sign in
+again every 180 days, and you can't reach it until it does. Open the
+[Machines page](https://login.tailscale.com/admin/machines), click the menu
+next to the Pi and choose **Disable key expiry**. If the Pi is ever lost or
+stolen, remove it on the same page.
+
+**6. Make the links in emails work away from home (optional).** Set the
+dashboard address in `/etc/drone_watch.conf`, then restart the scanner with
+`sudo systemctl restart drone-watch`:
+
+```ini
+[email]
+dashboard_url = http://<pi-name>/
+```
+
+The links then only open on devices that have Tailscale switched on.
+
+**Good to know**
+
+- SSH works the same way: `ssh pi@<pi-name>`, with your own user name on the
+  Pi. So does `scp`, for updating the Pi (section 6.8).
+- Anyone you invite to your tailnet can normally open the dashboard. For a
+  second lock, add a password as in section 6.7.
+- Don't switch on *Tailscale Funnel* for the dashboard. Funnel publishes it
+  to the whole internet.
+
+| Problem | Check |
+|---|---|
+| The name doesn't open but the 100.x.y.z address does | Turn on *MagicDNS* on the [DNS page](https://login.tailscale.com/admin/dns). It is on by default in tailnets made since October 2022. |
+| Neither opens | Is Tailscale switched on, and signed in to the same account, on both devices? Run `tailscale status` on the Pi. |
+| It worked for months, then stopped | The Pi's key expired. On the Pi, at home, run `sudo tailscale up --force-reauth`, then do step 5. |
+
 ## 7. Using it
 
 | Task | How |
 |---|---|
-| Watch live | Open `http://<pi-address>/`. Drones inside your radius are red. Tap a contact to zoom to it. |
+| Watch live | Open `http://<pi-address>/`. Away from home, use Tailscale (section 6.9). Drones inside your radius are red. Tap a contact to zoom to it. |
 | Email a report on a drone | Click **✉ EMAIL REPORT** next to the drone, in the live list or the history table. See 7.2. |
 | Name a drone | Click the drone in the live list or the history table, type a name, and click **SAVE**. See 7.4. |
 | Check the settings | Click **SHOW CONFIGURATION** at the bottom of the dashboard. See 7.3. |

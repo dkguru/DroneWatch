@@ -63,6 +63,7 @@
       <li class="h3"><a href="#66-run-it-automatically-at-boot-systemd">6.6 Run it automatically at boot (systemd)</a></li>
       <li class="h3"><a href="#67-optional-password-protect-the-dashboard">6.7 Optional: password-protect the dashboard</a></li>
       <li class="h3"><a href="#68-updating-the-pi-to-a-new-version">6.8 Updating the Pi to a new version</a></li>
+      <li class="h3"><a href="#69-optional-reach-your-pi-from-anywhere-with-tailscale">6.9 Optional: reach your Pi from anywhere with Tailscale</a></li>
       <li class="h2"><a href="#7-using-it">7. Using it</a></li>
       <li class="h3"><a href="#71-email-alerts">7.1 Email alerts</a></li>
       <li class="h3"><a href="#72-emailed-sighting-reports">7.2 Emailed sighting reports</a></li>
@@ -637,7 +638,7 @@ journalctl -u drone-watch -f          # follow its log
 </code></pre>
 <h3 id="67-optional-password-protect-the-dashboard">6.7 Optional: password-protect the dashboard</h3>
 <p>The dashboard shows pilot locations, so keep it off the public internet. To
-add a password on your home network:</p>
+open it when you are away from home, use Tailscale (section 6.9). To add a password on your home network:</p>
 <pre><code class="language-bash">sudo apt install -y apache2-utils
 sudo htpasswd -c /etc/apache2/.htpasswd jesper
 </code></pre>
@@ -701,6 +702,76 @@ python3 site/build_docs.py
 git tag vX.Y.Z
 git push --follow-tags
 </code></pre>
+<h3 id="69-optional-reach-your-pi-from-anywhere-with-tailscale">6.9 Optional: reach your Pi from anywhere with Tailscale</h3>
+<p>The dashboard normally works only on your home network. Never forward a port
+on your router to it: that would show your home location, the drone log and
+pilot locations to the whole internet.</p>
+<p><a href="https://tailscale.com">Tailscale</a> is a safer way. It makes a private,
+encrypted network between your own devices, so your phone or laptop can open
+the dashboard from anywhere while nobody else can. Nothing on the router has
+to change. The Personal plan is free (up to 6 users, checked December 2026).</p>
+<p><strong>1. Install it on the Pi</strong> and sign in:</p>
+<pre><code class="language-bash">curl -fsSL https://tailscale.com/install.sh | sh
+sudo tailscale up
+</code></pre>
+<p><code>tailscale up</code> prints a web address. Open it on any device and sign in, or
+create an account. The Pi then joins your private network, which Tailscale
+calls a <em>tailnet</em>. It reconnects by itself after a restart.</p>
+<p><strong>2. Install it on your phone or laptop</strong> from <a href="https://tailscale.com/download">https://tailscale.com/download</a>
+and sign in with the <strong>same account</strong>. Leave Tailscale switched on when you
+are away from home.</p>
+<p><strong>3. Find the Pi's name and address.</strong> On the Pi:</p>
+<pre><code class="language-bash">tailscale status     # every device, with its address and name
+tailscale ip -4      # the Pi's own address, which starts with 100.
+</code></pre>
+<p><strong>4. Open the dashboard</strong> at <code>http://&lt;pi-name&gt;/</code>, for example
+<code>http://raspberrypi/</code>, or at <code>http://&lt;100.x.y.z&gt;/</code> with the address from step
+3. To check that it really works from outside, switch off Wi-Fi on the phone
+and use mobile data. The address starts with <code>http://</code>, but Tailscale encrypts
+everything between your devices.</p>
+<p><strong>5. Stop the Pi from being signed out.</strong> By default a device has to sign in
+again every 180 days, and you can't reach it until it does. Open the
+<a href="https://login.tailscale.com/admin/machines">Machines page</a>, click the menu
+next to the Pi and choose <strong>Disable key expiry</strong>. If the Pi is ever lost or
+stolen, remove it on the same page.</p>
+<p><strong>6. Make the links in emails work away from home (optional).</strong> Set the
+dashboard address in <code>/etc/drone_watch.conf</code>, then restart the scanner with
+<code>sudo systemctl restart drone-watch</code>:</p>
+<pre><code class="language-ini">[email]
+dashboard_url = http://&lt;pi-name&gt;/
+</code></pre>
+<p>The links then only open on devices that have Tailscale switched on.</p>
+<p><strong>Good to know</strong></p>
+<ul>
+<li>SSH works the same way: <code>ssh pi@&lt;pi-name&gt;</code>, with your own user name on the
+Pi. So does <code>scp</code>, for updating the Pi (section 6.8).</li>
+<li>Anyone you invite to your tailnet can normally open the dashboard. For a
+second lock, add a password as in section 6.7.</li>
+<li>Don't switch on <em>Tailscale Funnel</em> for the dashboard. Funnel publishes it
+to the whole internet.</li>
+</ul>
+<div class="table"><table>
+<thead>
+<tr>
+<th>Problem</th>
+<th>Check</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>The name doesn't open but the 100.x.y.z address does</td>
+<td>Turn on <em>MagicDNS</em> on the <a href="https://login.tailscale.com/admin/dns">DNS page</a>. It is on by default in tailnets made since October 2022.</td>
+</tr>
+<tr>
+<td>Neither opens</td>
+<td>Is Tailscale switched on, and signed in to the same account, on both devices? Run <code>tailscale status</code> on the Pi.</td>
+</tr>
+<tr>
+<td>It worked for months, then stopped</td>
+<td>The Pi's key expired. On the Pi, at home, run <code>sudo tailscale up --force-reauth</code>, then do step 5.</td>
+</tr>
+</tbody>
+</table></div>
 <h2 id="7-using-it">7. Using it</h2>
 <div class="table"><table>
 <thead>
@@ -712,7 +783,7 @@ git push --follow-tags
 <tbody>
 <tr>
 <td>Watch live</td>
-<td>Open <code>http://&lt;pi-address&gt;/</code>. Drones inside your radius are red. Tap a contact to zoom to it.</td>
+<td>Open <code>http://&lt;pi-address&gt;/</code>. Away from home, use Tailscale (section 6.9). Drones inside your radius are red. Tap a contact to zoom to it.</td>
 </tr>
 <tr>
 <td>Email a report on a drone</td>

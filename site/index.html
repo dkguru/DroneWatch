@@ -248,6 +248,27 @@ sudo systemctl enable --now drone-watch</code></pre>
   </div>
 </section>
 
+<section id="anywhere" class="section split start">
+  <div>
+    <h2>See your Pi from anywhere</h2>
+    <p>The dashboard stays on your home network. To open it from work or on vacation, add <a href="https://tailscale.com">Tailscale</a>: a private, encrypted network between your own devices, free for personal use.</p>
+    <p>There are no ports to open on your router, and nobody else can see your dashboard.</p>
+    <p class="muted">Never open a router port to the dashboard. It shows your home location and where pilots stood.</p>
+  </div>
+  <div>
+<pre><code><span class="c"># 1. on the Pi, then open the link it shows and sign in</span>
+curl -fsSL https://tailscale.com/install.sh | sh
+sudo tailscale up
+
+<span class="c"># 2. install Tailscale on your phone or laptop,</span>
+<span class="c">#    and sign in with the same account</span>
+
+<span class="c"># 3. find the Pi's name, then open http://&lt;pi-name&gt;/</span>
+tailscale status</code></pre>
+    <p class="muted">The <a href="/docs/#69-optional-reach-your-pi-from-anywhere-with-tailscale">Tailscale guide</a> covers keeping the Pi signed in, links in emails, and what to check if it doesn't connect.</p>
+  </div>
+</section>
+
 <section id="support" class="section split support">
   <div>
     <p class="eyebrow">Support the project</p>

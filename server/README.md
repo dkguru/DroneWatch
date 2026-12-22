@@ -24,6 +24,10 @@ They share one SQLite file, so there is no database server to run or pay for.
 | `.htaccess` | Blocks web access to everything except the two pages, and sets safe PHP limits (Apache, LiteSpeed). |
 | `.user.ini` | The same PHP limits for hosts that run PHP as FPM/CGI. |
 
+You don't need any of this to open your own station's dashboard when you are
+away from home. For that, put Tailscale on the Pi: see section 6.9 of the
+[main README](../README.md#69-optional-reach-your-pi-from-anywhere-with-tailscale).
+
 ## What is stored
 
 - **accounts:** email (never shown to anyone), station name, a keyed
